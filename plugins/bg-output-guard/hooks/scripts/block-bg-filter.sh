@@ -41,20 +41,21 @@ input=$(cat)
 command=$(echo "$input" | jq -r '.tool_input.command // empty')
 background=$(echo "$input" | jq -r '.tool_input.run_in_background // false')
 
-# Only police background commands. Foreground output goes to context, where filtering
-# is a legitimate way to keep the result small.
-if [[ "$background" != "true" ]]; then
-  exit 0
-fi
-
 # Build a "skeleton" of the command with the CONTENTS of quoted strings blanked out, so
 # that pipes/redirects appearing inside quotes (e.g. echo "use | tail") are not mistaken
 # for real shell operators. Each quoted run is replaced by a single 'Q' placeholder: that
 # preserves surrounding structure (echo "x"|tail still shows the pipe) while removing any
 # operator characters that lived inside the quotes. Done char-by-char in awk so single and
-# double quotes nest correctly. This is still a heuristic (no escaped-quote / heredoc
-# handling), but it removes the most common false-positive: operator-looking text in args.
-skeleton=$(printf '%s' "$command" | awk '
+# double quotes nest correctly. Heredoc bodies are dropped first. This is still a heuristic
+# (no escaped-quote handling), but it removes the most common false-positive: operator-
+# looking text in args.
+skeleton=$(printf '%s\n' "$command" | awk '
+# Drop heredoc bodies: they are data, not shell (a "&mut" in a Rust heredoc is no operator).
+{ if (d != "") { l = $0; sub(/^\t+/, "", l); if (l == d) d = ""; next } }
+{ print; l = $0; gsub(/<<</, "", l)
+  if (match(l, /<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+    d = substr(l, RSTART, RLENGTH); sub(/^<<-?[ \t]*["\047]?/, "", d) } }
+' | awk '
 {
   out=""; q=""
   n=length($0)
@@ -70,6 +71,33 @@ skeleton=$(printf '%s' "$command" | awk '
   }
   print out
 }')
+
+# --- Block tier F (ANY mode): a bare '&' that backgrounds a 'cd' ------------------
+# "cd /dir && job & sleep 2; until grep -q DONE log; do ..." looks like it cds and then
+# waits, but '&' binds looser than '&&': the WHOLE "cd /dir && job" list goes to a
+# background subshell, so the cd never happens in the foreground. Every relative path
+# after it resolves in the old directory, and a wait loop on one spins forever. This is
+# POSIX grammar (bash, zsh and dash all parse it the same), so it is checked in
+# foreground mode too. Any other bare '&' only warns: run_in_background is the tool for it.
+ops=${skeleton//&&/ }; ops=${ops//>&/ }; ops=${ops//&>/ }; ops=${ops//|&/ }
+if [[ "$ops" == *"&"* ]]; then
+  rest=$ops
+  while [[ "$rest" == *"&"* ]]; do
+    seg=${rest%%&*}; rest=${rest#*&}
+    seg=${seg##*[;$'\n']}
+    seg=${seg%%"("*}                          # a cd inside "( ... ) &" is scoped on purpose
+    if [[ "$seg" =~ (^|[[:space:]])cd[[:space:]] ]]; then
+      deny "Bash command blocked: a bare '&' sends a 'cd' to the background with it.\n\n'&' binds looser than '&&', so in 'cd DIR && job &' the whole 'cd DIR && job' list runs in a background subshell. The foreground shell never changes directory: every relative path after the '&' resolves in the OLD directory, and a wait loop polling a relative log path never ends. This is POSIX shell grammar, not a bash-vs-zsh difference.\n\nInstead: run the job with run_in_background (no '&'), then wait on it in a separate call using ABSOLUTE paths. If you really need '&', put the cd on its own line first ('cd DIR || exit' then 'job &'), or scope it as '(cd DIR && job) &'.\n\n${SKILL_REF}"
+    fi
+  done
+  [[ "$background" != "true" ]] && warn "Heads-up: this command uses a bare '&' to background a job. The harness cannot track or stop it, and you will not be notified when it exits. Prefer run_in_background, and wait on its result with absolute paths and a loop that also ends when the job dies (kill -0 \$pid) or a deadline passes. Proceeding anyway.\n\n${SKILL_REF}"
+fi
+
+# Only police background commands. Foreground output goes to context, where filtering
+# is a legitimate way to keep the result small.
+if [[ "$background" != "true" ]]; then
+  exit 0
+fi
 
 # All operator detection below runs against $skeleton, not the raw $command. The matched
 # filter NAME also comes from the skeleton, so it is never quoted text.
@@ -166,7 +194,7 @@ fi
 # Not blocked, but a pipe or output redirect in background mode may still divert or
 # reshape output that would otherwise land in the log file verbatim. Nudge, don't block.
 # "2>&1" is already stripped into $no_merge and is harmless on its own.
-if [[ "$skeleton" == *"|"* ]] || [[ "$no_merge" =~ \>\>? ]]; then
+if [[ "$skeleton" == *"|"* ]] || [[ "$no_merge" =~ \>\>? ]] || [[ "$ops" == *"&"* ]]; then
   warn "Heads-up: this background command contains a pipe or output redirect. In background mode the harness already captures the full stdout+stderr to an output file and returns its path to you in the tool result ('Output is being written to: <path>') -- so you usually do NOT need a redirect of your own. A pipe or redirect here may reshape or divert what reaches that file, and if you are redirecting just to capture a log, you are duplicating the harness and emptying the file the user sees. If you only meant to narrow the output, run it plain and grep/tail that returned path afterward. Proceeding anyway.\n\n${SKILL_REF}"
 fi
 

@@ -32,7 +32,13 @@ context where filtering is legitimate. It has three tiers:
    the log file — and paired with `&` it double-backgrounds into a detached process the
    harness can't track or stop. The harness already manages lifecycle and output capture in
    background mode, so `nohup` has no upside.
-4. **Warn — any other pipe or output redirect.** A non-blocking note (the command still
+4. **Block, in any mode — a bare `&` that backgrounds a `cd`.** In
+   `cd DIR && job & sleep 2; until grep -q DONE log; do ...`, `&` binds looser than `&&`,
+   so the whole `cd DIR && job` list goes to a background subshell and the foreground
+   never changes directory. Relative paths after it resolve in the old directory, and the
+   wait loop never ends. This is POSIX grammar, so it is checked on foreground commands
+   too. A `cd` scoped inside `( ... ) &` is allowed; any other bare `&` only warns.
+5. **Warn — any other pipe or output redirect.** A non-blocking note (the command still
    runs) reminding that pipes/redirects in background mode may reshape what reaches the log.
 
 The bundled **`background-command-output` skill** documents the behavior: where background

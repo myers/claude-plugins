@@ -162,12 +162,32 @@ assert WARN  "bg | cat (no filter)"       'cargo build | cat'              true
 assert WARN  "bg | tee (no filter)"       'cargo build | tee build.log'    true
 
 echo
+echo "BLOCK (any mode): bare '&' backgrounds a cd, so the foreground never cds"
+assert BLOCK "fg cd && job & ; wait loop"  'cd /ws && (job > tmp/log) & sleep 2; until grep -q EXIT tmp/log; do sleep 15; done' false
+assert BLOCK "fg cd && job &"              'cd /ws && make &'               false
+assert BLOCK "fg ; then cd && job &"       'echo hi; cd /ws && make & wait' false
+assert BLOCK "bg cd && job &"              'cd /ws && make &'               true
+
+echo
+echo "WARN/ALLOW: '&' that does not take a cd with it, or is not job control"
+assert WARN  "fg plain job &"              'make & wait'                    false
+assert WARN  "fg cd first, then job &"     'cd /ws; make & wait'            false
+assert WARN  "fg (cd && job) & scoped"     '(cd /ws && make) & wait'        false
+assert ALLOW "fg && only"                  'cd /ws && make && echo ok'      false
+assert ALLOW "fg 2>&1 and &>"              'make 2>&1; make &>/dev/null'    false
+assert ALLOW "fg |& pipe"                  'make |& cat'                    false
+assert ALLOW "fg & inside quotes"          'cd /ws && echo "a & b"'         false
+assert ALLOW "fg & in heredoc body"        $'cd /ws && python3 - <<\'EOF\'\nx = &mut y & z\nEOF\necho done' false
+assert WARN  "bg plain job & (double bg)"  'make &'                         true
+
+echo
 echo "Emitted deny payload is well-formed JSON"
 assert_payload_valid 'cargo build 2>&1 | tail -n 50'
 assert_payload_valid 'make | grep error'
 assert_payload_valid 'cargo build 2>/dev/null'
 assert_payload_valid 'cargo build > build.log 2>&1'
 assert_payload_valid 'nohup cargo build &'
+assert_payload_valid 'cd /ws && make &'
 
 echo
 echo "----------------------------------------"
