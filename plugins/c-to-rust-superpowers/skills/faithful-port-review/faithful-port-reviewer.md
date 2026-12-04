@@ -200,6 +200,31 @@ Subagent (general-purpose):
       Unledgered divergence = finding at its own severity; unledgered `stack`
       = IMPORTANT. Exact `as` chains need no entry.
 
+    ## Program plank
+
+    {PROGRAM_PLANK}
+
+    If the line above is not `no`, the port is a program plank: run the skill's
+    **Program lens** on top of the checks above (and the Library lens's
+    integer, build-profile, UB and ledger checks). The counterpart is the
+    pure-C build of the same program, run live. The boundary is the contract
+    listed above. In short:
+
+    - **Same C calls:** `getopt` option string, `printf`/`fprintf` format
+      strings byte for byte, `exit` status, `signal`/`sigaction`, `syslog` and
+      log calls as the C makes them. A Rust parser or formatter on a contract
+      path = CRITICAL.
+    - **Exit paths:** every return-from-`main`, `exit(n)`, `abort` maps to the
+      same in Rust. Changed code or path = CRITICAL.
+    - **`main`:** `#[no_mangle] extern "C" fn main`, C crt, setup order as C.
+    - **Constructors:** `extern "C" fn` + `#[used] #[link_section =
+      ".init_array"]` static; order rule from the plan holds.
+    - **Signal handlers:** async-signal-safe libc only, read only a
+      `Global<T>`; std, panic, alloc or lock in a handler = CRITICAL.
+    - **Seams/globals:** cross-unit calls through `extern "C"`; globals
+      `#[no_mangle]` with C type and initial value, reached by raw pointer.
+    - **Gates:** `DT_NEEDED` and defined `.dynsym` equal C's; size in budget.
+
     ## Tolerate correct-by-construction oxidation — but verify, do not trust
 
     The faithful-first / oxidize-second method deliberately produces idiomatic
@@ -281,7 +306,7 @@ Subagent (general-purpose):
     - `file:line` vs `ref.c:fn:line`. why same bytes. (ask as question, not Critical)
 
     VERDICT
-    ship/merge? [No | with fixes | Yes]. why short.   (ship = silicon / prod / interop; library plank = release gates + oracle)
+    ship/merge? [No | with fixes | Yes]. why short.   (ship = silicon / prod / interop; library or program plank = release gates + oracle)
 
     NOT REACHED  (reference no find / no read. so sweep no lie "all done")
     - ...
@@ -319,6 +344,8 @@ Subagent (general-purpose):
       state the reference cannot reach proves nothing about the port.
     - You padded with a "verified faithful" list, preamble, or praise, or you
       caveman-compressed a `file:line` / mask / offset / wire byte.
+    - On a program plank, you graded function bodies only: no format-string,
+      option-string or exit-path trace, no constructor or signal-handler check.
     - On a library plank, you graded function bodies only: no header ↔ symbol
       pairing, no exports/layout check, no allocator grep.
 ```
@@ -330,6 +357,7 @@ Subagent (general-purpose):
 - `{DIFF_FILE}` — absolute path of a file holding `git diff {BASE_SHA}..{HEAD_SHA}` and nothing else (for a merge-resolution gate, `git show --remerge-diff <merge>`; put each side's new callers of anything the other side changed in `{WIRING}`): no `git log`, no commit subjects. Do not hand over subagent-driven-development's review package; its `git log --oneline` leaks the porter's prose. A file, not inline, so the diff stays out of the controller's context.
 - `{WIRING}` — pre-existing files the unit relies on but the diff does not change (C shim, `exports.map`, build-system lines, bindgen invocation, `Cargo.toml` profiles): path plus the relevant lines, or `none`.
 - `{LIBRARY_PLANK}` — `no` unless the target is a library C consumers link. If it is: the headers whose inlines and macros stay C (from the plan), and this unit's release-gate output against the pure-C build (exports and versions, SONAME and `DT_NEEDED`, stripped size ratio, oracle result).
+- `{PROGRAM_PLANK}` — `no` unless the target builds an executable. If it does: the program's contract list (from the plan), its constructors and their order rule, and this unit's release-gate output against the pure-C build (`DT_NEEDED`, defined `.dynsym`, stripped size ratio, oracle result).
 - `{C_REFERENCE_MAPPING}` — one line per changed Rust unit (function, `static`/`const`, header-macro expansion): `rust_file.rs:item ↔ ref_path:name`. The controller **harvests this from the `// C: <file>:<name>` anchors in the diff** with the awk in `c-to-rust-port`'s catalog, *Anchor comments and the harvest*. If a unit has no greppable anchor — only **prose** ties it to the reference (a doc-comment "Mirrors FreeBSD `foo()`"), as is typical of a **pre-skill / `remediate` port** — the controller resolves and adds the mapping line from the prose so the gate can still run, **but must also (1) report it as `MISSING ANCHOR` in the sweep's `METHOD GAPS` block and (2) back-fill the real `// C:` anchor into the code** — a hand-resolved anchor is method debt, not a free pass (see `c-to-rust-superpowers` D3). Any unit whose reference cannot be located at all is listed so the reviewer logs it under NOT REACHED.
 
 **Reviewer returns:** DIVERGENCES (CRITICAL / IMPORTANT / MAYBE-CbC), VERDICT, NOT-REACHED — caveman voice, divergences only.

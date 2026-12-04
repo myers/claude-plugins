@@ -160,6 +160,10 @@ contract that stays C, so a header inline with no Rust counterpart is the
 expected state, not a dropped unit. A Rust expansion of a header macro
 (anchored `// C: blob.h:blob_for_each_attr`) is a port: review its structure.
 
+**Program plank:** the work list is every function defined in the program's
+`.c` files, entered from `main`, every constructor, every signal handler and
+every callback the program registers (event loop, socket, timer).
+
 ## Checklist
 
 Walk the C reference's call graph as above, mapping each C function to its
@@ -249,6 +253,64 @@ finding. Run every check below in addition to the checklist:
    A divergence with no entry is a finding at its own severity; an unledgered
    `stack` divergence (alloca or VLA → fixed array) is IMPORTANT. An `as`
    chain that reproduces C exactly needs no entry: do not flag its absence.
+
+## Program lens (program planks)
+
+Apply this lens when the port is a **program plank**: a C executable replaced
+by Rust one unit at a time (see `c-to-rust-port`'s
+`references/program-planks.md`). The gate's dispatch says whether it is one,
+and lists the program's contract. A package can carry both planks; a unit of
+the program gets this lens, not the Library lens.
+
+**The counterpart is the pure-C build of the same program, run live.** "Ship"
+means the release gates (`DT_NEEDED`, defined `.dynsym`, stripped size within
+the plan's budget) and the oracle pass. The boundary is the **contract**:
+argv parsing, stdout and stderr bytes, exit codes, files read and created,
+sockets, signals, log lines, wire and IPC behaviour. Run every check below in
+addition to the checklist; the Library lens's integer-conversion, build-profile,
+UB-ladder and ledger checks (5-8) apply here unchanged.
+
+1. **Same C calls.** Every contract item the unit touches goes through the C
+   call the reference makes, through the C ABI: libc `getopt`/`getopt_long`
+   with the same option string, `printf`/`fprintf` with the reference's format
+   string byte for byte, `exit`/`_exit`/`abort` with the same status,
+   `signal`/`sigaction`, `syslog` and the project's log calls with the same
+   level and text. A Rust argument parser or formatter (`clap`, `format!`,
+   `core::fmt` into a buffer) on a contract path is CRITICAL: it changes
+   bytes or parse quirks no oracle scenario may reach.
+2. **Same exit paths.** For each function in scope, list every way the C
+   leaves the process (return from `main` and its value, `exit(n)`, `abort`,
+   a fatal signal left at its default) and map each to the Rust. A path that
+   now returns where C exits, or exits with another code, is CRITICAL.
+3. **`main`.** Once the unit holding `main` is ported:
+   `#[no_mangle] extern "C" fn main` with the C's parameters, run by the C
+   crt; no `#![no_main]` Rust start-up and no Rust `fn main`. Setup order
+   (option parsing, signal dispositions, log open, socket creation, loop run)
+   matches the C step for step.
+4. **Constructors.** Each C `__constructor` maps to an `extern "C" fn` with the
+   same body and a `#[used] #[link_section = ".init_array"]` static (priority N
+   → `.init_array.NNNNN`). Check the plan's order rule: either the
+   constructors are independent (each touches only its own unit's state, which
+   you confirm from the C), or the mixed link keeps the C link order. A
+   missing `#[used]` or a constructor ported as a lazy init is IMPORTANT.
+5. **Signal handlers.** Each handler is an `extern "C" fn` installed by the
+   same libc call at the same point as in the C. Its body calls only
+   async-signal-safe libc and reads only a `Global<T>` value set before
+   installation. Any std call, possible panic (indexing, `unwrap`, a trapping
+   overflow check), allocation or lock in a handler is CRITICAL. Dispositions
+   (`SIG_IGN`, `SIG_DFL`) are set as the C sets them.
+6. **Seams and globals.** Cross-unit calls go through the `extern "C"` symbol,
+   Rust to Rust included. A global the unit's `.c` defined is
+   `#[no_mangle]`-defined with the C type and initial value; other units reach
+   it through raw pointers and `&raw`. A `&`/`&mut` to a global or to a C
+   struct another unit can write is IMPORTANT. A file-local static moved
+   anywhere but the crate's `Global<T>` is IMPORTANT.
+7. **Release gates.** The dispatch's gate output: `DT_NEEDED` and the defined
+   `.dynsym` equal C's (a leaked Rust or compiler-builtins symbol is
+   IMPORTANT), stripped size within budget.
+8. **Allocator and runtime.** The allocator grep of Library check 4 applies:
+   heap memory comes from libc `malloc`/`free`, called where the C calls
+   them; `no_std` and `panic = "abort"` unless the plan records otherwise.
 
 ## Tolerating correct-by-construction oxidation
 
@@ -411,7 +473,7 @@ MAYBE CbC / justified  (look like divergence. behavior same. NOT bug)
 - `file:line` vs `ref.c:fn:line`. why same bytes. (ask as question, not Critical)
 
 VERDICT
-ship/merge? [No | with fixes | Yes]. why short.   (ship = silicon / prod / interop; library plank = release gates + oracle)
+ship/merge? [No | with fixes | Yes]. why short.   (ship = silicon / prod / interop; library or program plank = release gates + oracle)
 
 NOT REACHED  (reference no find / no read. so sweep no lie "all done")
 - ...
@@ -445,6 +507,7 @@ METHOD GAPS  (method debt. port faithful now. cost later. NOT divergence)
 - You trusted a single-device / single-object mock to prove a state key. It cannot. Every retained state field needs a smallest two-object alias scenario.
 - You decided a lens "doesn't apply to this domain" — all six lenses apply to every port; only the *instance* changes. Find the instance, don't drop the lens.
 - On a **library plank**, you graded function bodies but never paired each header declaration with its `#[no_mangle]` symbol, checked the exports and layouts, or grepped the ported files for `Box`/`Vec`/`String`/`alloc::`.
+- On a **program plank**, you graded function bodies but never traced the contract: the format strings, the option string, every exit path, the constructors and the signal handlers.
 
 ## Rationalization table
 

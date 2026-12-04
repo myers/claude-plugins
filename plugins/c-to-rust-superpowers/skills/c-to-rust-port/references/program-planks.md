@@ -1,0 +1,228 @@
+# Program planks: porting a C program unit by unit
+
+A **program plank** replaces a C executable with Rust, one unit (one `.c`
+file) at a time, while the program keeps everything a user, a script or a
+peer can observe. Until the last unit lands, the executable is part C, part
+Rust, linked by the C toolchain.
+
+These rules are generic: any C daemon or command-line tool replaced by Rust.
+The shared plank rules (seams through the C ABI, the oracle against the pure-C
+build, memcheck, UB and the exceptions ledger, `no_std` and panics) live in
+[`library-planks.md`](library-planks.md); this file says where a program
+differs and adds what only a program has.
+
+## When this applies
+
+Apply this file when the answer to the **program-plank check** is yes: *does
+the target build an executable?* Every mode of `c-to-rust-superpowers` (`new`,
+`remediate`, `resync`) asks it at entry, beside the library-plank check. A
+package can answer yes to both (a library and the daemon that ships with it):
+each target is its own plank, and each follows its own file.
+
+When it applies, each section below adds to the normal method. The plan names
+which sections it used. The review gate runs `faithful-port-review`'s
+**Program lens**, which checks these rules.
+
+## The contract
+
+The program's contract is its observable surface. The plan lists it per
+program, and the oracle and the Program lens check every item:
+
+- **installed path** (and any symlink or alias name the program checks in
+  `argv[0]`);
+- **argv** and its `getopt` parsing: the option string, long options, the
+  order arguments are consumed, what an unknown or missing option does;
+- **stdout and stderr bytes**, usage texts and error messages included;
+- **exit codes**, on every path (normal return from `main`, `exit()`,
+  `abort()`, a fatal signal);
+- **files read** (config, ACL or policy directories) and their format;
+- **sockets and other files created**: path, mode, owner, when they are
+  created and removed;
+- **signals**: which are caught, ignored or left default, and what each
+  handler does;
+- **log lines**: syslog or the project's logging calls, with level, facility
+  and text;
+- **wire and IPC behaviour**: every message the program sends or accepts,
+  with fds passed, ordering and timing.
+
+**Met by calling the same C.** The Rust calls the C the program called,
+through the C ABI: libc `getopt`/`getopt_long`, `printf`/`fprintf`, `exit`,
+`signal`/`sigaction`, `syslog`, and the project's own logging and helper
+library calls. The format strings are the C's, byte for byte. No Rust
+argument parser and no Rust formatter (`clap`, `format!`, `core::fmt`
+writers): they change parse quirks and bytes the contract fixes. Stable Rust
+calls a C variadic (`printf`, `syslog`) directly through its bindgen
+declaration; a variadic the program *defines* stays C in a shim (catalog §24).
+
+## Crate layout
+
+- **One crate per program**, a `staticlib`, with its own `PORTING.md` (the
+  plank's project rules and mirrored C behaviours), `DIVERGENCES.md`,
+  `ported-units` and oracle.
+- **When the program shares a source package with a library plank**, the
+  program crate is a member of the library plank's Cargo workspace: one
+  `vendor/`, one `Cargo.lock`, one reference pin (`REFERENCE.md` gains a
+  reference set per plank). The library's own files do not move.
+- **The reference set** covers the program's `.c` files and private headers,
+  the build lines that compile and link the executable, the upstream tests
+  that run it, and any shipped config or init files it reads.
+
+## Mixed executable build
+
+### Build plumbing (first commit of every program plank)
+
+1. **The program's own build system owns the link**, as for a library plank:
+   CMake, Make or meson calls cargo for the staticlib (target triple from the
+   C toolchain) and links the executable itself. Installed path unchanged.
+2. **The knob:** one cache variable per plank (one CMake cache variable, or
+   the build system's equivalent), with the three states of the library knob:
+   - *empty*: pure C, no Rust toolchain needed (the reference build);
+   - `none`: the Rust plumbing links an empty staticlib and drops no `.c`;
+   - a unit list: those units in Rust.
+   Each plank's knob toggles alone, so CI can pair a C library with a Rust
+   program and the reverse.
+3. **Identity check:** the `none` build passes every release gate and the
+   oracle. Done when `none` is green and committed.
+
+### Link point
+
+- **Ported units drop from the executable's sources,** or from the internal
+  static library the executable is built from when upstream builds one. Link
+  the Rust staticlib where those sources were, so every consumer of that
+  internal library (the executable, an upstream fuzz or test target) gets it.
+- **Link shape:** `-Wl,--whole-archive librs.a -Wl,--no-whole-archive
+  -Wl,--gc-sections`. `--whole-archive` keeps a symbol no C file references
+  yet (a constructor, `main`); `--gc-sections` is the only trimming, since a
+  gcc C build and an LLVM Rust build get no cross-language LTO. No version
+  script: an executable exports nothing on purpose.
+- **`main`:** while the unit holding `main` is C, `main` is C. Once that unit
+  is ported, the Rust defines it, run by the C toolchain's crt:
+
+```rust
+#[no_mangle]
+pub unsafe extern "C" fn main(argc: c_int, argv: *mut *mut c_char) -> c_int
+```
+
+  Keep `envp` if the C took it. No `#![no_main]` wrapper, no Rust `fn main`:
+  the crt start-up and the C's exit path stay the C's.
+
+### Constructors
+
+A C `__attribute__((constructor))` function ports as an `extern "C" fn` with
+the same body, placed in `.init_array` by a static:
+
+```rust
+// C: foo.c:foo_init
+extern "C" fn foo_init() { /* same body */ }
+
+#[used]
+#[link_section = ".init_array"]
+static FOO_INIT: extern "C" fn() = foo_init;
+```
+
+`#[used]` plus `--whole-archive` keep it through `--gc-sections`. Constructor
+order across translation units follows link order, which the port changes
+(the unit leaves the C object list and joins the staticlib). The plan lists
+every constructor and states either that their order does not matter (each
+touches only its own unit's state) or the order the C link gives and how the
+mixed link keeps it. A constructor priority (`constructor(N)`) ports as
+`.init_array.N` with `N` zero-padded to five digits.
+
+### Seams and globals
+
+- **Every cross-unit call goes through the `extern "C"` symbol,** Rust to
+  Rust included, exactly as for a library plank: then any C/Rust mix links
+  and runs, and each mix is an oracle configuration.
+- **Globals:** the unit whose `.c` defined a global `#[no_mangle]`-defines it
+  in Rust (`static mut`, the C type from bindgen, the C initial value). Other
+  units, C or Rust, reach it through the private header's `extern` declaration
+  via bindgen, through raw pointers and `&raw const`/`&raw mut`. Never form a
+  `&`/`&mut` to a global another unit can write.
+- **File-local statics** (C `static` at file or function scope) stay private
+  to the crate, in a `Global<T>` cell type the crate owns, reached through
+  raw pointers.
+- **Symbols stay local to the executable.** The release gate below catches a
+  Rust symbol leaking into `.dynsym`.
+- Collapsing the seams into Rust paths is Phase 2.
+
+### Runtime
+
+`no_std` by default, as in `library-planks.md` *Runtime and panics*:
+`#![cfg_attr(not(test), no_std)]`, `panic = "abort"` in dev and release, a
+`panic_handler` that calls libc `abort()`, libc through the vendored `libc`
+crate or bindgen, no `alloc` crate. The reason is specific to programs: the
+contract already goes through libc (`getopt`, `printf`, `exit`, `signal`), so
+std buys nothing and costs a large share of a small executable.
+
+### Signal handlers
+
+A handler is an `extern "C" fn(c_int)` installed through libc `signal` or
+`sigaction`, as the C installs it. Its body calls only async-signal-safe libc
+(`write`, `_exit`, and the rest of POSIX's list) and reads only `Global<T>`
+values set before installation (typically a self-pipe fd). It never touches
+std, never panics (no indexing, no `unwrap`, no checked arithmetic that can
+trap) and never allocates. A handler that sets a flag uses the C's type
+(`volatile sig_atomic_t` → a volatile write through a raw pointer, or an
+atomic of the same width). `SIG_IGN` and `SIG_DFL` dispositions are set with
+the same libc call at the same point as in the C.
+
+### Release gates
+
+Run on **every unit**, against the pure-C build of the same program from the
+same CI run:
+
+1. **Linkage:** the `DT_NEEDED` list equals C's.
+2. **Exports:** the defined `.dynsym` symbols equal C's. A PIE exports almost
+   nothing, so a difference is a leaked Rust or compiler-builtins symbol.
+3. **Size:** the whole stripped executable ≤ the plan's budget × C's
+   (1.25× unless the plan sets another). Executables move in page-size steps,
+   so a small program's ratio jumps; a step over the budget is a ledger
+   decision, not a looser number.
+4. **Oracle** green.
+
+No imports gate: the imported symbol set changes legitimately as units move
+(a Rust unit may call a libc function by a different name than an inline C
+did). At **release**, also run the oracle on the cross target.
+
+## Oracle
+
+The counterpart is the pure-C build of the same program, run live. Follow
+`library-planks.md` *Oracle* (expected output comes from the C build at the
+pinned SHA; coverage check before porting a unit; valgrind memcheck against
+the C baseline), with these program-specific points:
+
+- **Drive the program from outside:** argv, stdin, its socket or IPC peer,
+  config and policy files, signals. Capture stdout, stderr, exit status, log
+  lines, created files and their modes, and the wire traffic.
+- **Canonicalise only what the C makes nondeterministic** (random ids, pids,
+  timestamps), and do it the same way for both builds, preferably by
+  interposing the source (an `LD_PRELOAD` shim over `getrandom` or `time`).
+  The Rust must call that source through libc so the shim still interposes.
+- **Observe resources,** not only output: the fd table (`/proc/<pid>/fd`)
+  across a scenario, and memcheck over the long-running process.
+- **Function reach:** before porting a unit, show which of its functions the
+  scenarios execute (coverage or a breakpoint trace). An unreached function
+  gets a scenario, green on pure C first, in its own change.
+
+## Resync: the program-contract diff
+
+A resync of a program plank (`c-to-rust-superpowers` `resync` mode) adds one
+step to the library resync: diff the **program contract** between the old and
+new pin, and record it in the resync change:
+
+- `getopt` option strings and long options;
+- usage and error text, and every other format string the program prints;
+- exit codes;
+- socket, config and other file paths, modes and owners;
+- the format of every config or policy file it reads;
+- signals caught, ignored or defaulted, and what each handler does.
+
+A change in any of these is an actionable item even when no ported function
+body changed, and the smoke or probe test that checks the installed program
+is updated in the same change.
+
+## Project rules go in PORTING.md
+
+Rules about one program (its specific hazards, the oracle's scenario list, a
+mirrored upstream bug, constructor order) go in that plank's `PORTING.md`,
+not here. This file stays generic.

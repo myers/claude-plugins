@@ -56,7 +56,7 @@ skills; this body is the reliability layer.
 
 ## Entry checks (every mode)
 
-Before the entry builds its work-list, every mode settles two things.
+Before the entry builds its work-list, every mode settles three things.
 
 ### The reference pin and the reference set
 
@@ -84,6 +84,14 @@ library plank: load the `c-to-rust-port` skill's `references/library-planks.md`
 and apply it alongside this spine. Each mode below marks where it bites. If no,
 skip it.
 
+### The program-plank check
+
+Ask: **does the target build an executable?** If yes, the port is a program
+plank: load the `c-to-rust-port` skill's `references/program-planks.md` and
+apply it alongside this spine (it points back to `library-planks.md` for the
+shared plank rules). A package that ships a library and a program answers yes
+to both checks: each target is its own plank. If no, skip it.
+
 ## The three modes in detail
 
 ### `new` — build → check
@@ -92,7 +100,7 @@ A C file, no Rust yet. Produce the Rust.
 
 ```
 c-to-rust-superpowers new
-  → entry checks (pin + reference set → REFERENCE.md; library-plank check)
+  → entry checks (pin + reference set → REFERENCE.md; library- and program-plank checks)
   → brainstorming → writing-plans (shaped by c-to-rust-port; the plan records each unit's C reference)
   → per unit: subagent-driven-development (implementer → TDD; the behavior-pinning /
               differential test = c-to-rust-port "prove it", RED first) → ★ faithful-port-reviewer gate
@@ -108,7 +116,9 @@ reaches header inlines, and the like) in one round, then go to writing-plans.
 The spec doc is the existing spec or ticket.
 
 For a library plank, the plan states which `library-planks.md` sections it
-applies (header contract, mixed `.so` build, oracle, UB and ledger).
+applies (header contract, mixed `.so` build, oracle, UB and ledger). For a
+program plank, the plan lists the program's contract and constructors and
+states which `program-planks.md` sections it applies.
 
 ### `remediate` — check → fix → re-check
 
@@ -117,11 +127,12 @@ An existing Rust crate ported months ago. Bring it up to our porting standards.
 ```
 c-to-rust-superpowers remediate
   → entry checks (REFERENCE.md present and pinned to what ships, else that is
-           finding #1; library-plank check)
+           finding #1; library- and program-plank checks)
   → SWEEP: faithful-port-review sweep across the whole port  +  a METHOD-GAP pass
            (faithfulness divergences AND missing prove-tests / over-oxidation on hot
             files (diff-stability debt) / missing anchor comments; for a library
-            plank, also every library-planks.md rule the port breaks)
+            or program plank, also every library-planks.md / program-planks.md
+            rule the port breaks)
   → TRIAGE + ORACLE-SEQUENCE: bucket findings —
            fix-now (has a live oracle) / cheap-safe / latent-or-gated.
            ★ Do NOT fix what you can't validate — a speculative fix adds new mock-masked bugs.
@@ -136,9 +147,13 @@ Upstream C changed since the pinned SHA. Update the Rust port to match.
 ```
 c-to-rust-superpowers resync
   → entry checks (old SHA from REFERENCE.md; new SHA = what the product now ships;
-           library-plank check)
+           library- and program-plank checks)
   → DIFF: git diff <pinned-old-SHA>..<new-SHA> over the whole reference set
           (.c, .h, tests, build files) = the work-list
+          (program plank: plus the PROGRAM-CONTRACT DIFF — getopt strings, usage
+           and error text, exit codes, socket and config paths, config file
+           format, signals — recorded in the resync change; a contract change
+           updates the smoke probe in the same change)
   → MAP each changed C hunk to its Rust via the diff-stable correspondence / anchor comments
   → CLASSIFY each: absorb-upstream-change | fix-revealed-port-bug | no-op-for-Rust
            (.h hunk = API change; tests hunk = oracle change; build-file hunk =
@@ -179,8 +194,10 @@ gate**.
 - **The diff travels as a diff-only file** (`{DIFF_FILE}`), not as SDD's review
   package: that package's `git log --oneline` hands the reviewer the porter's commit
   subjects. Fill `{WIRING}` with the unchanged files the unit relies on (shim, export
-  map, build lines) and `{LIBRARY_PLANK}` with `no`, or, on a library plank, the
-  stay-C headers and the unit's release-gate output.
+  map, build lines), `{LIBRARY_PLANK}` with `no`, or, on a library plank, the
+  stay-C headers and the unit's release-gate output, and `{PROGRAM_PLANK}` with
+  `no`, or, on a program plank, the contract list, the constructors and their
+  order rule, and the unit's release-gate output.
 - **Ported-units-only:** the gate runs **only on tasks whose diff touches ported units**
   (has C-reference anchors). Pure infra / test-harness / tooling tasks skip it.
 
