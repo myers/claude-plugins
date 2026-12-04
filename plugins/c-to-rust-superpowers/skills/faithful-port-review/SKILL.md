@@ -1,6 +1,6 @@
 ---
 name: faithful-port-review
-description: Use when reviewing, finishing, or sweeping a faithful port — code translated from a known-good reference implementation (C/Rust driver, filesystem, storage engine, protocol, codec, or algorithm) into another language — before it merges or runs against its real counterpart (device/silicon, disk/on-disk format, peer, or production). Triggers include "faithful port", "ported from FreeBSD/Linux/OpenZFS", driver or filesystem bring-up, a port whose mock/device-free tests are green but is unproven against the real device/disk/peer, checksum/endianness/wire-format fidelity, sweeping an existing ported codebase for latent reference divergences, or "the diff is the bug".
+description: Use when reviewing, finishing, or sweeping a faithful port — code translated from a known-good reference implementation (C/Rust driver, filesystem, storage engine, protocol, codec, or algorithm) into another language — before it merges or runs against its real counterpart (device/silicon, disk/on-disk format, peer, or production). Triggers include a port bug that escaped review, a merge resolution between ported branches, "faithful port", "ported from FreeBSD/Linux/OpenZFS", driver or filesystem bring-up, a port whose mock/device-free tests are green but is unproven against the real device/disk/peer, checksum/endianness/wire-format fidelity, sweeping an existing ported codebase for latent reference divergences, or "the diff is the bug".
 ---
 
 # Faithful-Port Review
@@ -54,6 +54,20 @@ subagent-driven-development's review package, whose `git log --oneline` carries
 the porter's commit subjects. Its other entry is `remediate` (**sweep mode**),
 which audits a whole existing port rather than a single diff.
 
+A **merge resolution** is a diff of its own. When two ported branches meet
+(an integration branch, a lane merged onto a moved base), the resolved hunks
+were written by neither branch's author and reviewed by neither branch's
+reviewer, and semantic conflicts merge clean: one side changes a signature,
+a count or a fixture default the other side's new code relies on. Gate the
+resolution: hand the reviewer `git show --remerge-diff <merge>` (the
+resolution against the automatic merge) plus each side's new callers of
+anything the other side changed.
+
+An **escape** — a port bug found after its code passed this review — runs
+the escape method in [`escapes.md`](escapes.md): re-review the fix with its
+callers, sweep the codebase for the same shape, and record which class let
+it through.
+
 ## The one move that defines this review
 
 For every behavior, **re-derive the reference independently — do not trust the
@@ -66,23 +80,24 @@ and consistently. So:
 - Ask "does this match the **real reference / counterpart**?" not "does this match
   the cited line / pass the mock?"
 
-## The five recurring bug classes (grounded in real production failures)
+## The six recurring bug classes (grounded in real production failures)
 
 Each class is its **generic principle** — the lens is the same whether the real
 counterpart is a device, a disk, a peer, the kernel, or a concurrent producer. The
 per-domain instances below are *hooks, not limits*: recognize the **shape**, then
 find your domain's version. Do not dismiss a lens because your port has no
-hardware — *every* port has all five.
+hardware — *every* port has all six.
 
 | Class | Generic principle (and why green tests miss it) | The catch |
 |---|---|---|
-| **1. Mock-masked timing / ordering / failure** | The mock collapses the counterpart's real *temporal and failure behavior* — it resolves synchronously, in submission order, always succeeding. A wait/poll/retry loop, an ordering assumption, or an error path that is correct against the mock breaks when the real side is slow, reorders, fails transiently, or returns partial. **Sub-case with no visible loop — implicit synchrony / substrate-guarantee gap:** the reference's wait isn't a loop you can review; it's *baked into a synchronous/blocking API* (`usb_bulk_msg`, `wait_event`, a mutexed call, `dma_sync`) and provided *for free* by its platform (IRQ-driven completion, cache coherence, a memory barrier the arch emits, zeroed memory). A 1:1 map to an **async** port primitive (`submit`/non-blocking) *looks* faithful — one call → one call, nothing dropped — but silently converts synchronous → asynchronous, and your substrate (polled / IRQ-less ring, weak memory model, no coherence) does **not** restore the guarantee. | Every wait / order / error path: still correct if the result arrived *later*, *out of order*, *failed once*, or came back *short*? Compare the budget + retry to the reference's. **And: is any reference call blocking-by-API but rendered async in the port?** If so the port must re-materialize the wait (pump + wait-for-completion / barrier); the diff won't show it and the mock (instant completion) can't fail on it. |
+| **1. Mock-masked timing / ordering / failure** | The mock collapses the counterpart's real *temporal and failure behavior* — it resolves synchronously, in submission order, always succeeding. A wait/poll/retry loop, an ordering assumption, or an error path that is correct against the mock breaks when the real side is slow, reorders, fails transiently, or returns partial. **Sub-case with no visible loop — implicit synchrony / substrate-guarantee gap:** the reference's wait isn't a loop you can review; it's *baked into a synchronous/blocking API* (`usb_bulk_msg`, `wait_event`, a mutexed call, `dma_sync`) and provided *for free* by its platform (IRQ-driven completion, cache coherence, a memory barrier the arch emits, zeroed memory). A 1:1 map to an **async** port primitive (`submit`/non-blocking) *looks* faithful — one call → one call, nothing dropped — but silently converts synchronous → asynchronous, and your substrate (polled / IRQ-less ring, weak memory model, no coherence) does **not** restore the guarantee. | Every wait / order / error path: still correct if the result arrived *later*, *out of order*, *failed once*, or came back *short*? Compare the budget + retry to the reference's. **And: is any reference call blocking-by-API but rendered async in the port?** If so the port must re-materialize the wait (pump + wait-for-completion / barrier); the diff won't show it and the mock (instant completion) can't fail on it. **And the drain:** before every release, export, unload or hand-off, the reference drains or waits on something (a taskq, a refcount, a pending eviction, an in-flight I/O). Is each such drain ported on every path that releases — including a hand-off path the port added? A missing drain passes every test that never races the release. |
 | **2. Wrong reference variant / dispatch** | The port is byte-faithful to implementation `X` and cites `X`, but the path THIS object / config / platform actually takes binds `Y`. Tests assert against `X`; nothing checks that `X` is the one that runs. | Trace the real dispatch — ops vtable, type-tagged switch, feature-flag gate, endianness / version variant — to the function THIS case binds. Verify against `Y`, not the cited `X`. |
 | **3. Referent identity / lifetime** | Something stores a *reference* to a structure — a pointer, offset, index, id, or a **checksum / hash computed over the bytes** — valid only while the referent stays put and byte-identical. A realloc, rebuild, re-encode, or in-place mutation *after* the reference was captured silently breaks it. | Every captured reference: confirm its referent is the *same, unmodified* bytes / allocation for the reference's whole life — not moved, not re-encoded, not re-checksummed out of step. |
 | **4. Structure / state-machine collapse** | The reference produces its behavior through a **structure** — a state machine, a layered call graph, conditional dispatch across callbacks/layers — where the **control flow and the state-conditions ARE the behavior**. The port flattens it into one linear, unconditional procedure that runs every step in fixed order. The mock has no state machine to violate and completes every step successfully, so the bundle passes green while silicon/prod sees steps run in the wrong order, run unconditionally where the reference gates them, or omitted because they lived in a layer the port didn't reproduce. | Map each ported function to **the** reference function it ports. If it maps to *none* (assembled from pieces of N reference functions), it **has no oracle** — its ordering/conditionality is unverified. If the reference is a `switch (state)` / a callback fired on a state transition / split across layers, the port must preserve that gating, not run it straight-line. |
 | **5. Identity-scope collapse** | The reference retains state under an owner/key wider than the port's key — for example per-device, per-endpoint, per-transaction, per-object, per-peer, or per-child state collapsed into one global flag/map or keyed only by a sub-id. Single-object mocks pass because no two live objects alias. The real counterpart runs multiple devices/objects/peers/transactions and state from A is consumed by B. | For every retained Rust state field, map the C owner and key (`global`, `slot`, `(slot, endpoint)`, `(hub, port)`, `txg`, `object_id`, `peer+stream`, etc.). The Rust key must be at least as specific. Name the smallest two-object alias scenario before calling it safe. |
+| **6. Gate breadth** | Every condition in the reference function is part of the behavior: each `if`, `ASSERT`/`VERIFY`, early return, `goto out`, and each conjunct of a compound test. The port keeps the function's shape but drops one condition, narrows one (an extra conjunct, a tighter type), or widens one (a missing conjunct, a shortcut taken without the reference's check first). Tests built on the port's own model never reach the input that only the dropped condition handles. | Keep a **gate ledger** per function: list every condition in the C, then point each one at its Rust counterpart or a cited divergence. An `ASSERT` turned into an error return must refuse exactly the states the assert refuses — no extra conjuncts, none missing. A fast path ("a hole reads as zeros", "empty means done") must check what the reference checks before taking it. |
 
-**The same five lenses, instantiated per domain** (find your column; the shape is identical):
+**The same six lenses, instantiated per domain** (find your column; the shape is identical):
 
 | | Device driver | Storage / filesystem (e.g. ZFS / Zarn) | Protocol / codec | Library API (library plank) |
 |---|---|---|---|---|
@@ -91,6 +106,7 @@ hardware — *every* port has all five.
 | **3** | DMA ring base programmed into a register, then reallocated / moved | **block-pointer checksum captured, then the block re-encoded / compressed before write**; a dnode held by object-id across an eviction / realloc | length or CRC computed over a frame that is edited afterward | `struct blob_attr *` handed to a consumer points into `buf->buf`, which `blob_buffer_grow` `realloc`s (`blob.c:36`): the Rust must keep such pointers valid exactly as long as C does, and move the buffer exactly when C does |
 | **4** | `reset_device` bundles port-reset + Reset-Device + re-address + descriptor-reread + SET_CONFIG **linearly**; reference splits it across the hub driver + a `usb_set_device_state`-driven callback (Reset Device only on the `POWERED` transition, `if state != DEFAULT`) + `xhci_set_address` (a `switch (hdev->state)`) + the USB core. The dropped `trb_halted=1; trb_running=0` EP0 re-arm (lived in `xhci_set_address`) → every EP0 control SETUP `XACT_ERR` after reset | a txg / transaction / multi-phase-commit state machine flattened; a step the reference runs **only** in a specific txg state run every pass (or a quiesce/sync barrier between phases dropped because the linear version "doesn't need it") | a connection state machine (LISTEN→SYN-RCVD→ESTABLISHED→CLOSING) collapsed; a segment handled identically regardless of negotiated state, or a handshake step skipped because the happy path reached the next state anyway | a multi-call API (`blob_nest_start` … `blob_nest_end`) whose struct state a consumer reads between calls, updated at a different call than C updates it |
 | **5** | C keeps `devs[slot].endp[epno]`, port uses `eps[ep_addr]`; per-endpoint `trb_halted`, port uses one global bit; hub child slot not tied to parent unplug | C keys buffers/locks/checksums by dataset/object/txg, port keys by block number only; eviction of one object frees another object's state | C keys stream state by `(peer, stream_id)` or negotiated message version, port keys by stream id only | per-object state (per `blob_buf`, per `uloop_fd`) moved into a Rust `static`, so two consumer objects alias; or an exported global (`uloop_cancelled`) made per-object, so consumers stop seeing it |
+| **6** | a status-register check before a DMA kick dropped; a `WARN_ON` turned into a hard error that also fires on a state the reference tolerates | a read that treats an empty block pointer as a hole without first asking the dbuf cache (the block is dirty in memory while a sync grows the tree, so it reads back as zeros); an `ASSERT` ported as an error return with one extra conjunct; a CLI that skips libzfs's per-property length check and lets the kernel's errno abort the tool | a length check on one field of a compound header dropped; a version gate widened from `==` to `>=` | a NULL or short-buffer check the C does before using a consumer-set pointer dropped, so a consumer input C refuses now crashes |
 
 These share a root: **the divergence is invisible to a mock and has no confession
 in the code.** Do not wait for a comment to warn you.
@@ -111,6 +127,11 @@ single reference counterpart — you cannot cite one `ref.c:fn` for it, only "pi
 of three." That function was *assembled*, not *ported*, and nothing checked the
 assembly. Port per-reference-function and let the **same call structure** compose
 them, so every piece keeps an oracle.
+
+**Class 6 is the fine-grained sibling of class 4.** Class 4 asks whether the
+structure survived; class 6 asks whether every condition inside a faithful
+structure did. The tell is a shortcut or error arm whose test is shorter than
+the C's.
 
 ## Coverage direction: walk the C, not the Rust
 
@@ -149,7 +170,7 @@ format); you do *not* write down the ones you found faithful. Checking is
 mandatory; listing the faithful ones is not — "report only divergences" must
 never decay into "skim for obvious bugs."
 
-1. **Wait/poll/retry loops** — timing, ordering, empty/partial-result and transient-failure handling vs the real counterpart (class 1).
+1. **Wait/poll/retry loops and drains** — timing, ordering, empty/partial-result and transient-failure handling vs the real counterpart, and every drain the reference runs before a release, export, unload or hand-off (class 1).
 2. **Dispatch** — for every op, the concrete implementation THIS object/config/platform binds, not the generic/cited one (class 2).
 3. **Captured references** — pointers, offsets, ids, **checksums/hashes-over-bytes**: the referent stays the same bytes/allocation for the reference's life (class 3).
 4. **Persistent state ownership / key scope** — for every retained Rust state field (`BTreeMap`, `HashMap`, `Vec`, array, bool flag, ring, DMA page, completion table, cached context, object handle), identify the C owner field and key. Examples: `global`, `slot`, `(slot, endpoint)`, `(hub, port)`, `transfer`, `command`, `object_id`, `(peer, stream_id)`. Rust owner/key must be at least as specific as C. Name the smallest two-object alias scenario; if none exists, say why from the reference, not from the mock.
@@ -157,6 +178,8 @@ never decay into "skim for obvious bugs."
 6. **Dropped/added/reordered steps** — a "tidy helper" that drops or reorders a reference step (a barrier, a re-read, a second write, a checksum-after-transform) is a divergence.
 7. **Error/edge semantics** — short reads, retries, terminal vs transient errors mapped as the reference maps them.
 8. **Structure / state-machine fidelity (class 4)** — does each ported function map to *one* reference function? A function assembled from pieces of several (no single counterpart) has no oracle. Where the reference is a `switch (state)`, a callback fired on a state transition, or behavior split across layers, the port must preserve that gating/layering — not run the steps straight-line and unconditional.
+9. **Gate ledger (class 6)** — for each reference function in scope, list every condition (`if`, `ASSERT`/`VERIFY`, early return, `goto out`, each conjunct) and map each one to its Rust counterpart or a cited divergence. The ledger is complete when every C condition maps to a Rust condition that admits exactly the same states, and every Rust condition in the function maps back to a C condition or a cited divergence. An unmapped or unequal condition is a finding. The ledger is working material: report only its findings.
+10. **Fixture reachability** — the tests in the diff are code under review too. Every state a test builds must be one the reference's own API can reach. A test that drives a thread's job by hand (calls the sync routine, sets the syncing txg) stops the real thread first. A test that waits on a fixed delay waits on the mechanism instead. A fixture in an unreachable state passes against the port and breaks the day the real subsystem lands.
 
 ## Library lens (library planks)
 
@@ -420,7 +443,7 @@ METHOD GAPS  (method debt. port faithful now. cost later. NOT divergence)
 - You **graded a ported function faithful without finding its single reference counterpart** (class 4). If you cannot cite one `ref.c:fn` it ports — only "pieces of three" — it was *assembled*, not ported, and nothing checked the assembly's ordering/conditionality. A bundle that flattens a `switch (state)` / a state-transition callback / a layered flow into a linear procedure is a divergence even when every individual step looks right.
 - You reviewed functions but never inventoried persistent state ownership. If the C keeps state under `devs[slot].endp[epno]` and Rust uses `eps[ep_addr]`, every function can look locally faithful while the driver aliases two devices.
 - You trusted a single-device / single-object mock to prove a state key. It cannot. Every retained state field needs a smallest two-object alias scenario.
-- You decided a lens "doesn't apply to this domain" — all five lenses apply to every port; only the *instance* changes. Find the instance, don't drop the lens.
+- You decided a lens "doesn't apply to this domain" — all six lenses apply to every port; only the *instance* changes. Find the instance, don't drop the lens.
 - On a **library plank**, you graded function bodies but never paired each header declaration with its `#[no_mangle]` symbol, checked the exports and layouts, or grepped the ported files for `Box`/`Vec`/`String`/`alloc::`.
 
 ## Rationalization table

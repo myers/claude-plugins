@@ -28,7 +28,7 @@ Subagent (general-purpose):
     Before reviewing, read and follow the `faithful-port-review` skill at
     `{SKILL_PATH}` (read the file; do not load the skill by name, which can
     pick up a stale cached version). It
-    defines the five recurring divergence classes, the correct-by-construction
+    defines the six recurring divergence classes, the correct-by-construction
     (CbC) oxidation tolerance, and the caveman / divergences-only output format
     you MUST use. This prompt does not restate the skill — it dispatches you
     through it. If you cannot locate or load the skill, proceed using the
@@ -76,16 +76,19 @@ Subagent (general-purpose):
 
     ## What to check
 
-    Walk every changed unit (sweep the whole module if asked). Apply the five
+    Walk every changed unit (sweep the whole module if asked). Apply the six
     divergence classes from the skill to each — do not drop a class because "this
-    domain has no hardware pointer"; every port has all five, only the instance
+    domain has no hardware pointer"; every port has all six, only the instance
     changes:
 
     1. **Mock-masked timing / ordering / failure** (class 1) — wait/poll/retry
        loops, ordering assumptions, partial/short results, transient-failure and
        error paths. Still correct if the result arrived later, out of order,
        failed once, or came back short? Compare budget + retry count to the
-       reference.
+       reference. And the **drain**: every wait the reference runs before a
+       release, export, unload or hand-off (a taskq drain, a refcount wait, a
+       pending eviction) is ported on every path that releases, including a
+       hand-off path the port added.
     2. **Wrong reference variant / dispatch** (class 2) — for every op, the
        concrete implementation THIS object/config/platform binds, not the
        generic or cited one. Trace the real vtable / type-tag / feature gate /
@@ -124,7 +127,23 @@ Subagent (general-purpose):
        bundle drops — and exactly the whole bug. The mock has no state machine to
        violate, so the bundle passes green.
 
-    9. **Emit-wrapper completeness + sibling-path divergence** (library plank:
+    9. **Gate ledger** (class 6) — for each reference function in scope, list
+       every condition: each `if`, `ASSERT`/`VERIFY`, early return, `goto out`,
+       and each conjunct of a compound test. Map each to its Rust counterpart or
+       a cited divergence. An `ASSERT` ported as an error return must refuse
+       exactly the states the assert refuses. A fast path ("a hole reads as
+       zeros", "empty means done") must check what the reference checks before
+       taking it. The ledger is complete when every C condition maps to a Rust condition
+       that admits exactly the same states, and every Rust condition in the
+       function maps back to a C condition or a cited divergence. An unmapped
+       or unequal condition is a finding. The ledger is working material:
+       report only its findings.
+    10. **Fixture reachability** — the tests in the diff are code under review.
+       Every state a test builds must be one the reference's own API can reach.
+       A test that drives a thread's job by hand stops the real thread first. A
+       test waits on the mechanism it exercises.
+
+    11. **Emit-wrapper completeness + sibling-path divergence** (library plank:
        only where the library frames bytes itself) — when the
        reference funnels a whole CLASS of operations through **one** wrapper
        (every MCU command → `mt7921u_mcu_send_message` = `fill_message` →
@@ -144,6 +163,7 @@ Subagent (general-purpose):
        was mis-framed and crashed the firmware, while the green mock — asserting
        the pre-frame builder output — saw nothing.)
 
+
     ## Library plank
 
     {LIBRARY_PLANK}
@@ -153,7 +173,7 @@ Subagent (general-purpose):
     consumers compiled against the upstream headers; the oracle is the pure-C
     build, not a mock. The boundary is what a consumer observes: return values,
     errno, the bytes and fields it reads after a call, callbacks fired, which
-    memory it may `free()`. Item 9 and the assertion-boundary check apply only
+    memory it may `free()`. Item 11 and the assertion-boundary check apply only
     where the library frames bytes itself. In short:
 
     - **Header ↔ symbol:** each header declaration matches its `#[no_mangle]`
@@ -213,7 +233,7 @@ Subagent (general-purpose):
     review a wire/disk assertion, trace WHERE the recorded bytes were captured: if
     it is an inner builder rather than the last buffer before it leaves for the
     device, the test has a blind spot exactly the size of the emit-wrapper's
-    post-processing — flag it, and check that wrapper (item 9) by hand.
+    post-processing — flag it, and check that wrapper (item 11) by hand.
 
     ## Adversarially verify before reporting
 
@@ -289,10 +309,14 @@ Subagent (general-purpose):
       assembled not ported, and nothing checked the assembly.
     - You reviewed a command/record BUILDER faithful without tracing the WRAPPER
       that frames + emits it, and confirming EVERY sibling emit path in the port
-      applies the wrapper's full post-build sequence (item 9) — one incomplete
+      applies the wrapper's full post-build sequence (item 11) — one incomplete
       copy of a duplicated send/write path is the classic port bug the mock hides.
     - You trusted a green wire/disk assertion without checking it snapshots the
       bytes at the transport boundary, not an inner builder's return.
+    - You graded a function faithful because its steps match, without the gate
+      ledger: a dropped, narrowed or widened condition (class 6) keeps every step.
+    - You reviewed the port's code and passed its tests unread: a fixture in a
+      state the reference cannot reach proves nothing about the port.
     - You padded with a "verified faithful" list, preamble, or praise, or you
       caveman-compressed a `file:line` / mask / offset / wire byte.
     - On a library plank, you graded function bodies only: no header ↔ symbol
@@ -303,7 +327,7 @@ Subagent (general-purpose):
 - `{SKILL_PATH}` — absolute path of `faithful-port-review/SKILL.md` in the plugin version the controller verified (see `c-to-rust-superpowers`, *The review gate*: template by path, version check).
 - `{BASE_SHA}` — starting commit of the port under review.
 - `{HEAD_SHA}` — ending commit.
-- `{DIFF_FILE}` — absolute path of a file holding `git diff {BASE_SHA}..{HEAD_SHA}` and nothing else: no `git log`, no commit subjects. Do not hand over subagent-driven-development's review package; its `git log --oneline` leaks the porter's prose. A file, not inline, so the diff stays out of the controller's context.
+- `{DIFF_FILE}` — absolute path of a file holding `git diff {BASE_SHA}..{HEAD_SHA}` and nothing else (for a merge-resolution gate, `git show --remerge-diff <merge>`; put each side's new callers of anything the other side changed in `{WIRING}`): no `git log`, no commit subjects. Do not hand over subagent-driven-development's review package; its `git log --oneline` leaks the porter's prose. A file, not inline, so the diff stays out of the controller's context.
 - `{WIRING}` — pre-existing files the unit relies on but the diff does not change (C shim, `exports.map`, build-system lines, bindgen invocation, `Cargo.toml` profiles): path plus the relevant lines, or `none`.
 - `{LIBRARY_PLANK}` — `no` unless the target is a library C consumers link. If it is: the headers whose inlines and macros stay C (from the plan), and this unit's release-gate output against the pure-C build (exports and versions, SONAME and `DT_NEEDED`, stripped size ratio, oracle result).
 - `{C_REFERENCE_MAPPING}` — one line per changed Rust unit (function, `static`/`const`, header-macro expansion): `rust_file.rs:item ↔ ref_path:name`. The controller **harvests this from the `// C: <file>:<name>` anchors in the diff** with the awk in `c-to-rust-port`'s catalog, *Anchor comments and the harvest*. If a unit has no greppable anchor — only **prose** ties it to the reference (a doc-comment "Mirrors FreeBSD `foo()`"), as is typical of a **pre-skill / `remediate` port** — the controller resolves and adds the mapping line from the prose so the gate can still run, **but must also (1) report it as `MISSING ANCHOR` in the sweep's `METHOD GAPS` block and (2) back-fill the real `// C:` anchor into the code** — a hand-resolved anchor is method debt, not a free pass (see `c-to-rust-superpowers` D3). Any unit whose reference cannot be located at all is listed so the reviewer logs it under NOT REACHED.
