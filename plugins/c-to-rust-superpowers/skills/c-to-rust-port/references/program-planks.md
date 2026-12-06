@@ -122,12 +122,34 @@ extern "C" fn rust_eh_personality() -> ! {
   is ported, the Rust defines it, run by the C toolchain's crt:
 
 ```rust
+#[cfg(not(test))] // the cargo test harness defines its own `main`
 #[no_mangle]
 pub unsafe extern "C" fn main(argc: c_int, argv: *mut *mut c_char) -> c_int
 ```
 
   Keep `envp` if the C took it. No `#![no_main]` wrapper, no Rust `fn main`:
   the crt start-up and the C's exit path stay the C's.
+- **Weaken `main` in the whole-archived object.** The crate object rides into
+  every program that links the internal library (*Link point*), so a strong
+  `main` fails any other program with its own (an upstream fuzz target's
+  libFuzzer `main`, an oracle driver) with `multiple definition of 'main'`.
+  Upstream built the `main` unit outside the library; a weak `main` restores
+  that: a program with its own `main` keeps it, the executable with none takes
+  the Rust one. Stable Rust cannot mark it weak (`#[linkage]` is unstable;
+  `global_asm!(".weak main")` fails "changed binding to STB_GLOBAL"), so the
+  build step that makes `librs_units.a` runs `objcopy --weaken-symbol=main`
+  on it. Not observable: `main` is in no `.dynsym`.
+- **libc data read by copy relocation.** A C unit that reads a libc data
+  object (`stderr`, `optarg`, `environ`, ...) compiled non-PIC into a PIE
+  (gcc's x86_64 default) gets a copy relocation, which *defines* that object
+  in the executable's `.dynsym`. Rust reaches extern data through the GOT and
+  defines nothing, so the exports gate (*Release gates* 2) fails with
+  `-OBJECT GLOBAL DEFAULT stderr@GLIBC_2.2.5`. Read each such object through
+  a one-line C accessor (`FILE *rs_stderr(void) { return stderr; }`) compiled
+  by `build.rs` with the C units' own flags and no `-fPIC`: the access is
+  then the C toolchain's on every target, a copy relocation where the C's is
+  one and the GOT where it is not. List the libc data each unit reads in the
+  plan.
 
 ### Constructors
 
@@ -197,7 +219,12 @@ same CI run:
 
 1. **Linkage:** the `DT_NEEDED` list equals C's.
 2. **Exports:** the defined `.dynsym` symbols equal C's. A PIE exports almost
-   nothing, so a difference is a leaked Rust or compiler-builtins symbol.
+   nothing, so an extra symbol is a leaked Rust or compiler-builtins symbol.
+   A *missing* `OBJECT` libc symbol (`stderr`, `optarg`) is a copy relocation
+   the C had and Rust's GOT access does not: route the read through a C
+   accessor (*Link point*, libc data). The gate does not see `main`, so a
+   duplicate `main` shows up only as a failed link of another program on the
+   internal library (*Link point*, weaken `main`): build all of them.
 3. **Size:** the whole stripped executable ≤ the plan's budget × C's
    (1.25× unless the plan sets another). Executables move in page-size steps,
    so a small program's ratio jumps; a step over the budget is a ledger
