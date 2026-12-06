@@ -90,11 +90,34 @@ declaration; a variadic the program *defines* stays C in a shim (catalog §24).
   static library the executable is built from when upstream builds one. Link
   the Rust staticlib where those sources were, so every consumer of that
   internal library (the executable, an upstream fuzz or test target) gets it.
-- **Link shape:** `-Wl,--whole-archive librs.a -Wl,--no-whole-archive
-  -Wl,--gc-sections`. `--whole-archive` keeps a symbol no C file references
-  yet (a constructor, `main`); `--gc-sections` is the only trimming, since a
-  gcc C build and an LLVM Rust build get no cross-language LTO. No version
-  script: an executable exports nothing on purpose.
+- **Link shape:** `-Wl,--whole-archive librs_units.a -Wl,--no-whole-archive
+  librs.a -Wl,--gc-sections`. `--whole-archive` keeps a symbol no C file
+  references yet (a constructor, `main`); `--gc-sections` is the only
+  trimming, since a gcc C build and an LLVM Rust build get no cross-language
+  LTO. No version script: an executable exports nothing on purpose.
+- **Whole-archive the crate's own object only.** `librs_units.a` holds just
+  the staticlib members named after the crate (`ar t librs.a`, keep
+  `<crate>-*`, `ar x` + `ar qcs`, a small build step after cargo); the full
+  `librs.a` follows as a plain archive, so compiler_builtins members load only
+  when a unit references one. Taken whole, compiler_builtins' weak libm names
+  (`fmaf128`, `ceilf128`, `fma`, ...) survive `--gc-sections` in GNU ld
+  whenever a loaded DSO defines them (glibc libm through any `DT_NEEDED`,
+  musl's libc); lld drops them. ubusd's `none` build measured 1.63× stripped
+  whole-archived, 1.00× this way.
+- **`rust_eh_personality`:** the prebuilt compiler_builtins is built
+  panic=unwind, and its `.eh_frame` names `rust_eh_personality`. A `.so` link
+  leaves it undefined; an executable link fails on it as soon as one
+  compiler_builtins member is linked. Define it in the crate as an abort
+  (panic=abort never unwinds, so it is never called):
+
+```rust
+#[cfg(not(test))]
+#[no_mangle]
+extern "C" fn rust_eh_personality() -> ! {
+    extern "C" { fn abort() -> !; }
+    unsafe { abort() }
+}
+```
 - **`main`:** while the unit holding `main` is C, `main` is C. Once that unit
   is ported, the Rust defines it, run by the C toolchain's crt:
 
@@ -120,7 +143,8 @@ extern "C" fn foo_init() { /* same body */ }
 static FOO_INIT: extern "C" fn() = foo_init;
 ```
 
-`#[used]` plus `--whole-archive` keep it through `--gc-sections`. Constructor
+`#[used]` plus `--whole-archive` of the crate object (*Link point*) keep
+it through `--gc-sections`. Constructor
 order across translation units follows link order, which the port changes
 (the unit leaves the C object list and joins the staticlib). The plan lists
 every constructor and states either that their order does not matter (each
