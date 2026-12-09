@@ -266,7 +266,8 @@ the program gets this lens, not the Library lens.
 means the release gates (`DT_NEEDED`, defined `.dynsym`, stripped size within
 the plan's budget) and the oracle pass. The boundary is the **contract**:
 argv parsing, stdout and stderr bytes, exit codes, files read and created,
-sockets, signals, log lines, wire and IPC behaviour. Run every check below in
+sockets, signals, log lines, wire and IPC behaviour, environment and fds
+across `exec`, generated binary artefacts. Run every check below in
 addition to the checklist; the Library lens's integer-conversion, build-profile,
 UB-ladder and ledger checks (5-8) apply here unchanged.
 
@@ -298,7 +299,12 @@ UB-ladder and ledger checks (5-8) apply here unchanged.
    async-signal-safe libc and reads only a `Global<T>` value set before
    installation. Any std call, possible panic (indexing, `unwrap`, a trapping
    overflow check), allocation or lock in a handler is CRITICAL. Dispositions
-   (`SIG_IGN`, `SIG_DFL`) are set as the C sets them.
+   (`SIG_IGN`, `SIG_DFL`) are set as the C sets them. **Mirrored exception:**
+   where the C handler, or a post-`fork` child before `exec`, itself calls
+   non-async-signal-safe functions, the Rust mirrors it call for call and the
+   ledger has an entry naming the C line. A mirrored handler or child without
+   that entry is IMPORTANT; one "fixed" to be async-signal-safe (calls
+   dropped, moved to a self-pipe) is an unledgered divergence, CRITICAL.
 6. **Seams and globals.** Cross-unit calls go through the `extern "C"` symbol,
    Rust to Rust included. A global the unit's `.c` defined is
    `#[no_mangle]`-defined with the C type and initial value; other units reach
@@ -311,6 +317,21 @@ UB-ladder and ledger checks (5-8) apply here unchanged.
 8. **Allocator and runtime.** The allocator grep of Library check 4 applies:
    heap memory comes from libc `malloc`/`free`, called where the C calls
    them; `no_std` and `panic = "abort"` unless the plan records otherwise.
+9. **Asm shims.** Top-level `__asm__` blocks and the per-arch macros they
+   need stay in the C shim, compiled in every knob state; the Rust `extern`s
+   their labels. Asm re-typed into Rust (`asm!`, `global_asm!`) in the
+   faithful port is IMPORTANT.
+10. **Environment and fds across `exec`.** For each `exec`, `setenv`,
+    `unsetenv`, `putenv`, `clearenv` and `getenv` in scope, the Rust makes the
+    same call with the same name and value, at the same point. Every fd the
+    C leaves open across `exec` has the same `FD_CLOEXEC` state in the Rust
+    (trace `O_CLOEXEC`, `SOCK_CLOEXEC`, `fcntl(F_SETFD)`, `dup2`). A changed
+    variable or `FD_CLOEXEC` bit is CRITICAL. The dispatch's oracle output
+    includes exec'd children's environment and fd table.
+11. **Generated binary artefacts.** A seccomp/BPF/eBPF program the unit
+    builds is compared byte for byte, C vs Rust, by a unit differential that
+    dumps the instructions; the dispatch carries its result. Missing
+    differential: IMPORTANT. Any differing instruction: CRITICAL.
 
 ## Tolerating correct-by-construction oxidation
 

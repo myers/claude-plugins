@@ -43,7 +43,13 @@ program, and the oracle and the Program lens check every item:
 - **log lines**: syslog or the project's logging calls, with level, facility
   and text;
 - **wire and IPC behaviour**: every message the program sends or accepts,
-  with fds passed, ordering and timing.
+  with fds passed, ordering and timing;
+- **environment and fds across `exec`**: every environment variable the
+  program reads, sets or clears, and every fd an exec'd child (or the program
+  itself, re-exec'd) inherits or is passed, with its `FD_CLOEXEC` state;
+- **generated binary artefacts**: a program the binary builds and hands to
+  the kernel or a peer (a seccomp BPF filter, an eBPF program), byte for byte
+  (*Oracle*, generated artefacts).
 
 **Met by calling the same C.** The Rust calls the C the program called,
 through the C ABI: libc `getopt`/`getopt_long`, `printf`/`fprintf`, `exit`,
@@ -63,6 +69,22 @@ declaration; a variadic the program *defines* stays C in a shim (catalog §24).
   program crate is a member of the library plank's Cargo workspace: one
   `vendor/`, one `Cargo.lock`, one reference pin (`REFERENCE.md` gains a
   reference set per plank). The library's own files do not move.
+- **Several artefacts from one package** (several executables, or
+  executables plus a shared object another program loads, e.g. by
+  `LD_PRELOAD`): one Cargo workspace per package, and in it
+  - one `staticlib` per executable, each with its own `PORTING.md`,
+    `DIVERGENCES.md`, `ported-units` and oracle;
+  - one `rlib` for the C units more than one executable compiles. A global
+    such a unit reads but each executable defines (a `debug` level, a log
+    handle) stays `extern` in the `rlib`, so each executable binds its own.
+    A shared unit flips in every executable that compiles it at once;
+  - a shared object as a `staticlib` the C toolchain links SHARED
+    (`add_library(SHARED)` or the build system's equivalent) with
+    `-Wl,--exclude-libs,ALL`. A rustc `cdylib` drops the crt's `_init`/`_fini`
+    that the C `.so` defines; a `staticlib` without `--exclude-libs` exports
+    all of `core`. Gate it as a library plank's `.so` (`library-planks.md`
+    *Release gates*) and also hold its imported (undefined) `.dynsym` equal to
+    C's: a preloaded object's imports are part of what it does to its host.
 - **The reference set** covers the program's `.c` files and private headers,
   the build lines that compile and link the executable, the upstream tests
   that run it, and any shipped config or init files it reads.
@@ -151,6 +173,16 @@ pub unsafe extern "C" fn main(argc: c_int, argv: *mut *mut c_char) -> c_int
   one and the GOT where it is not. List the libc data each unit reads in the
   plan.
 
+### Asm and variadic shims
+
+Top-level `__asm__` blocks in the C (code injected into another process, a
+trampoline, a hand-written syscall stub) and the per-arch macros they need stay
+in a small C shim file, compiled in every knob state, with the C's flags. The
+Rust unit `extern`s the labels the asm defines. The asm text stays the C's on
+every architecture, so nothing needs re-verifying on targets CI does not run.
+`global_asm!` is Phase 2's call. A variadic the program *defines* lives in the
+same kind of shim (catalog §24).
+
 ### Constructors
 
 A C `__attribute__((constructor))` function ports as an `extern "C" fn` with
@@ -200,7 +232,22 @@ crate or bindgen, no `alloc` crate. The reason is specific to programs: the
 contract already goes through libc (`getopt`, `printf`, `exit`, `signal`), so
 std buys nothing and costs a large share of a small executable.
 
-### Signal handlers
+**Panic in PID 1.** No special path: the `panic_handler` calls libc `abort()`
+in every binary. In PID 1, `abort()` kills init, so a Rust panic is a kernel
+panic ("Attempted to kill init"), not whatever crash path the C installed
+(a `SIGSEGV` handler that logs and reboots, say). A member that runs as PID 1
+says so in its `PORTING.md`. `overflow-checks` stay on, so every C unsigned
+operation that can wrap must use `wrapping_*` (`library-planks.md` *Overflow must not depend on the
+build profile*): a missed one is a kernel panic where the C wrapped.
+
+### Signal handlers and fork children
+
+The rule below binds **new** handler code. A faithful port of a C handler that
+is not async-signal-safe (it calls `ulog`, `printf`, or runs a whole shutdown
+path), or of a post-`fork` child that calls non-async-signal-safe functions
+before `exec` (`getpwnam`, `initgroups`, `setuid`, logging), mirrors the C
+call for call. Each such handler or child gets an exceptions-ledger entry
+naming the C line. Phase 2 moves handlers to a self-pipe.
 
 A handler is an `extern "C" fn(c_int)` installed through libc `signal` or
 `sigaction`, as the C installs it. Its body calls only async-signal-safe libc
@@ -251,6 +298,13 @@ the C baseline), with these program-specific points:
   The Rust must call that source through libc so the shim still interposes.
 - **Observe resources,** not only output: the fd table (`/proc/<pid>/fd`)
   across a scenario, and memcheck over the long-running process.
+- **Environment and fds across `exec`:** capture the environment
+  (`/proc/<pid>/environ`) and the fd table with `FD_CLOEXEC` state
+  (`/proc/<pid>/fdinfo`) of every exec'd child, for both builds.
+- **Generated binary artefacts** are compared byte for byte, C vs Rust, by a
+  unit differential that dumps the instructions (an `LD_PRELOAD` shim on
+  `prctl`/`seccomp`/`bpf`, or a test driver calling the builder). Behavioural
+  checks run on top where the artefact can be loaded.
 - **Function reach:** before porting a unit, show which of its functions the
   scenarios execute (coverage or a breakpoint trace). An unreached function
   gets a scenario, green on pure C first, in its own change.
@@ -266,7 +320,8 @@ new pin, and record it in the resync change:
 - exit codes;
 - socket, config and other file paths, modes and owners;
 - the format of every config or policy file it reads;
-- signals caught, ignored or defaulted, and what each handler does.
+- signals caught, ignored or defaulted, and what each handler does;
+- environment variables read, set or cleared, and fds passed across `exec`.
 
 A change in any of these is an actionable item even when no ported function
 body changed, and the smoke or probe test that checks the installed program
