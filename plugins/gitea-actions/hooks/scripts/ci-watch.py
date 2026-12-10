@@ -48,7 +48,11 @@ WATCH_FILE = ".ci-watch"
 # `cancel-in-progress` superseding a run, which is not something to fix.
 NOT_RED = {"success", "skipped", "neutral", "cancelled"}
 FIELDS = ("databaseId,status,conclusion,headBranch,workflowName,displayTitle,"
-          "headSha,event")
+          "headSha,event,createdAt,updatedAt")
+# A run that ended within this many seconds of a newer run of the same
+# workflow starting was cut off by it (cancel-in-progress).  drawbar reports
+# such a run as `failure` for a moment before it flips to `cancelled`.
+SUPERSEDE_WINDOW_S = 30
 
 
 # --- discovery ---------------------------------------------------------------
@@ -163,8 +167,26 @@ def red_runs(runs, by_event=False):
         if r.get("status") == "completed" and r.get("conclusion") != "skipped":
             key = (r.get("workflowName"), r.get("event") if by_event else None)
             latest.setdefault(key, r)
-    red = [r for r in latest.values() if r.get("conclusion") not in NOT_RED]
+    red = [r for r in latest.values()
+           if r.get("conclusion") not in NOT_RED and not superseded(r, runs, by_event)]
     return sorted(red, key=lambda r: r["databaseId"], reverse=True)
+
+
+def superseded(red, runs, by_event):
+    """True when a newer run of the same workflow started as `red` ended."""
+    end = epoch(red.get("updatedAt"))
+    if end is None:
+        return False
+    key = (red.get("workflowName"), red.get("event") if by_event else None)
+    for r in runs:
+        if r["databaseId"] <= red["databaseId"]:
+            continue
+        if (r.get("workflowName"), r.get("event") if by_event else None) != key:
+            continue
+        start = epoch(r.get("createdAt"))
+        if start is not None and 0 <= end - start <= SUPERSEDE_WINDOW_S:
+            return True
+    return False
 
 
 def failing_jobs(cwd, run_id, slug=None):

@@ -69,6 +69,24 @@ check("red: per workflow, newest first",
            run(7, "failure", "a.yml"), run(6, "failure", "c.yml")])], [8, 6])
 check("red: nothing", ci.red_runs([]), [])
 
+def timed(id, conclusion, created, updated, status="completed"):
+    return {**run(id, conclusion, status=status),
+            "createdAt": created, "updatedAt": updated}
+
+# drawbar reports a superseded run as `failure` for a moment before it flips
+# to `cancelled`: the old run ends the instant the newer push's run starts.
+check("red: run cut off by a newer run's start is superseded, not red",
+      ci.red_runs([timed(28, "", "2026-12-10T21:27:54Z", "2026-12-10T21:27:56Z",
+                         status="in_progress"),
+                   timed(27, "failure", "2026-12-10T21:17:54Z",
+                         "2026-12-10T21:27:55Z")]), [])
+check("red: a failure that ended well before the next run started is red",
+      [r["databaseId"] for r in ci.red_runs(
+          [timed(28, "", "2026-12-10T21:40:00Z", "2026-12-10T21:40:01Z",
+                 status="in_progress"),
+           timed(27, "failure", "2026-12-10T21:17:54Z",
+                 "2026-12-10T21:27:55Z")])], [27])
+
 RED = ci.red_runs([run(2003, "failure")])
 NEWRED = ci.red_runs([run(2006, "failure")])
 
