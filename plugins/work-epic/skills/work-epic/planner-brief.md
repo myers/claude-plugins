@@ -68,10 +68,10 @@ code and run no test suites.
 
 ## Project specifics
 
-<Fill from the project's own drive notes (its CLAUDE.md, the epic's drive
+<Fill from the project's own drive notes (its AGENTS.md (or CLAUDE.md), the epic's drive
 ruling). Typical entries:>
 
-- Tracker and root, CLAUDE.md files to read, skills to load.
+- Tracker and root, AGENTS.md (or CLAUDE.md) files to read, skills to load.
 - The reference to resolve design questions from (a pinned upstream tree, a
   spec) and the rule that makes it authoritative.
 - Base revisions to plan against (main, an integration branch).

@@ -20,7 +20,7 @@ this task. Follow every rule below.
   your brief, then the epic. The epic carries method and corrections from
   prior children.
 - Load `working-an-issue` for the tracker commands (read, comment, file a
-  follow-up), plus the skills the repo's CLAUDE.md requires for work of this
+  follow-up), plus the skills the repo's AGENTS.md (or CLAUDE.md) requires for work of this
   shape. Where this brief differs from that skill (the lane-branch push, the
   close policy under **Project specifics**, the report format), this brief
   wins.
@@ -32,7 +32,7 @@ this task. Follow every rule below.
   cannot be built because something it reads does not exist yet, stop at a
   green commit and name the missing field or lock and the ticket that owns it.
 - Gates before you report:
-  - Every gate the repo's CLAUDE.md and the epic body require for a change of
+  - Every gate the repo's AGENTS.md (or CLAUDE.md) and the epic body require for a change of
     this shape.
   - The reviewer's checklist, so review finds nothing you could have:
     1. One mutation counterfactual per ticket or slice: revert the key line,
@@ -63,10 +63,10 @@ this task. Follow every rule below.
 
 ## Project specifics
 
-<Fill from the project's own drive notes (its CLAUDE.md, the epic's drive
+<Fill from the project's own drive notes (its AGENTS.md (or CLAUDE.md), the epic's drive
 ruling). Typical entries:>
 
-- Tracker and root: <tracker>, run from <path>. CLAUDE.md files to read.
+- Tracker and root: <tracker>, run from <path>. AGENTS.md (or CLAUDE.md) files to read.
 - Epic rulings to read: <the epic's drive ruling, carry-forward comments>.
 - Close policy: <close on green, or leave open with commit SHAs under batched
   gating>.

@@ -98,20 +98,20 @@ The prompt is exactly these lines, in this order. It is a pointer, not a
 briefing.
 
 ```
-Work issue <id>. Tracker: <tracker>, run from <tracker root>; its CLAUDE.md says where the code lives.
-Load these skills first: working-an-issue (covers both trackers), plus every skill this repo's CLAUDE.md requires for work of this shape.
+Work issue <id>. Tracker: <tracker>, run from <tracker root>; its AGENTS.md (or CLAUDE.md) says where the code lives.
+Load these skills first: working-an-issue (covers both trackers), plus every skill this repo's AGENTS.md (or CLAUDE.md) requires for work of this shape.
 Read it yourself: the issue with its comments, then the epic <epic-ref> — the epic carries method and corrections from prior children.
-Gates before close: every gate this repo's CLAUDE.md and the epic body require for a change of this shape. Classify your own change against them. A gate that came back red goes in your report even if a re-run went green.
+Gates before close: every gate this repo's AGENTS.md (or CLAUDE.md) and the epic body require for a change of this shape. Classify your own change against them. A gate that came back red goes in your report even if a re-run went green.
 Do not push. File any new gaps as tickets under <epic-ref>; touch no other issue. A gate that is red on the unmodified base is not "pre-existing" — it is a stop-the-line defect: file it at priority 0 under the subsystem epic it belongs to, never let it ride inside this commit, and do not close this ticket past a red final run.
 Do not end your turn while a suite or build is running: wait for its Summary in the foreground (a Monitor or an until-loop on the captured output file), then finish the gates.
 Report back under 150 words, then stop: verdict, the id you closed or left open and why, follow-up ids filed, and for each red gate: which gate, whether it was your own in-flight edit or red on the unmodified base, and what fixed it. Ask no questions; print no `Next up:` line and no progress bar — the controller owns the loop.
-<one line for constraints scoped to this session that CLAUDE.md cannot know — commit trailers, a pinned toolchain — or omit the line>
+<one line for constraints scoped to this session that AGENTS.md (or CLAUDE.md) cannot know — commit trailers, a pinned toolchain — or omit the line>
 ```
 
 Only `<id>`, `<tracker>` (`git-issues` or `Gitea`), `<tracker root>`,
 `<epic-ref>` (the ops file says its form) and the session line are yours to
 fill. Every other word is fixed text — copy it. The subagent reads the
-ticket, the epic, and the repo's CLAUDE.md; you do not read them for it, so
+ticket, the epic, and the repo's AGENTS.md (or CLAUDE.md); you do not read them for it, so
 you cannot name its skills, its gates, or its code repo. Repo-standing
 conventions (git staging, scratch dirs, commit style) are not session
 constraints — the subagent reads those.
@@ -124,7 +124,7 @@ common brief and runs each lane through the plugin's review loop:
 
 - Coder brief: copy [`coder-brief.md`](coder-brief.md) to the drive's scratch
   dir and fill its **Project specifics** from the project's own drive notes
-  (its CLAUDE.md, the epic's drive ruling). It replaces the dispatch recipe
+  (its AGENTS.md (or CLAUDE.md), the epic's drive ruling). It replaces the dispatch recipe
   for lane coders. They still load `working-an-issue` for the tracker
   commands, but a lane coder comments its SHAs and leaves the close to the
   brief's close policy.
@@ -179,7 +179,7 @@ outside ticket. Work that blocker as a round of its own:
 | Mistake | Fix |
 |---|---|
 | Dispatch prompt restates the ticket's gap, scope, or acceptance criteria | Delete it. Line 3 of the recipe already points there. |
-| Dispatch prompt lists the repo's git/scratch/commit conventions | Delete it. The subagent reads CLAUDE.md. |
+| Dispatch prompt lists the repo's git/scratch/commit conventions | Delete it. The subagent reads AGENTS.md (or CLAUDE.md). |
 | Ran a workspace-wide ready/list query | The scoped **ledger** already carries `blocks=`. |
 | Read any body — a ticket's, a sibling's, the epic's — to pick the next dispatch | The ledger row is the whole answer: oldest open leaf, `blocks=` says why one is not ready. The epic body is read once, at the done-check. |
 | Bar went *down* and you called it a regression | Workers file follow-ups under the epic; they join the drive. Keep working until the ledger is empty. |

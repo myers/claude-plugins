@@ -23,7 +23,7 @@ command; the rest of this skill uses the operation names.
 | **block** | `iss block <id> --reason "…"` | leave open; Findings says what blocks it (Gitea has no blocked status) |
 | **file a follow-up** | `iss new --parent <epic> …` | `gtx issue create --milestone "<title>" …`, following the child-ticket convention in `docs/agents/issue-tracker.md` |
 
-If the dispatch does not name a tracker, the repo's `CLAUDE.md` or
+If the dispatch does not name a tracker, the repo's `AGENTS.md` (or `CLAUDE.md`) or
 `docs/agents/issue-tracker.md` does. Do not guess.
 
 ### Attribution
@@ -96,7 +96,7 @@ EOF
       comment are context; the latest comment may carry direction the body
       doesn't.
 - [ ] Do the work. Throwaway code goes under `experiments/<topic>/` (unless
-      the repo's `CLAUDE.md` names another place), never at the root. Strip
+      the repo's `AGENTS.md` (or `CLAUDE.md`) names another place), never at the root. Strip
       nested `.git/` and `.jj/` from experiment subdirs before committing
       (`find experiments/<topic> -name ".git" -exec rm -rf {} +`; same for
       `.jj`).

@@ -42,7 +42,6 @@ Install any plugin with `/plugin install <name>@myers-plugins` (Claude Code) or
 | `fresh` | Mod adding /fresh <prompt>: clear the conversation, then submit the prompt or /command in place. |
 | `gitea-actions` | Stop hook that reports red Gitea Actions CI on the checked-out branch, and on the default branch and landed PRs of repos in .ci-watch, read through gtx. |
 | `goose-exec` | Delegate execution of an approved implementation plan to goose (a headless coding agent configured for a cheaper model such as DeepSeek) while Claude orchestrates and reviews. Use after planning to implement plan tasks cheaply. |
-| `myers-superpowers` | Fork of Jesse Vincent's superpowers plugin, rewritten to require the AskUserQuestion tool for every user-facing choice. Drop-in replacement for superpowers@claude-plugins-official. |
 | `quest-dev` | Quest stay-awake activity tracking. Sends SIGUSR1 to quest-dev stay-awake process after each tool execution to keep Quest device awake during active sessions. |
 | `rust-correctness-by-construction` | Write Rust where illegal states and concurrency bugs are unrepresentable |
 | `work-epic` | Drive an epic (git-issues parent or Gitea milestone) to done by dispatching one fresh subagent per issue while the controller holds only the ledger. Includes the per-issue worker skill, coder and planner brief templates, and a review-loop workflow that takes each parallel lane through code, plan-coverage check, fresh review and fix rounds. |

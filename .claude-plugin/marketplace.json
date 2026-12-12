@@ -130,18 +130,6 @@
       ]
     },
     {
-      "name": "myers-superpowers",
-      "source": "./plugins/myers-superpowers",
-      "description": "Fork of Jesse Vincent's superpowers plugin, rewritten to require the AskUserQuestion tool for every user-facing choice. Drop-in replacement for superpowers@claude-plugins-official.",
-      "keywords": [
-        "skills",
-        "tdd",
-        "debugging",
-        "collaboration",
-        "askuserquestion"
-      ]
-    },
-    {
       "name": "fresh",
       "source": "./plugins/fresh",
       "description": "Mod adding /fresh <prompt>: clear the conversation, then submit the prompt or /command in place.",
