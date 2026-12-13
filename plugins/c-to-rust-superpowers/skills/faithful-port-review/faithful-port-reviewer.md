@@ -269,6 +269,17 @@ Subagent (general-purpose):
     device, the test has a blind spot exactly the size of the emit-wrapper's
     post-processing — flag it, and check that wrapper (item 11) by hand.
 
+    **Phase 2 on a program plank** (the dispatch names a Phase 2 item): also
+    check, per the skill's *Phase 2 on a program plank*: hot files (the
+    member `PORTING.md`'s churn list) take only seam collapse and
+    `[D-light]` swaps (more = IMPORTANT); `// C:` anchors on every cold-file
+    `[D-mod]`/`[D-heavy]` change; one upgrade class per item; `main`,
+    constructors, C-library callbacks and cross-artefact symbols stay
+    `extern "C"`; `alloc` over libc `malloc`/`free`, and an `alloc` buffer
+    handed to C's `free` = CRITICAL; a mirrored C flaw "fixed" = CRITICAL;
+    each idiom by-product has a DIVERGENCES entry (missing = IMPORTANT);
+    asm stays in the C shim; typed BPF only with equal bytes.
+
     ## Adversarially verify before reporting
 
     For every candidate divergence, construct the concrete input that would make

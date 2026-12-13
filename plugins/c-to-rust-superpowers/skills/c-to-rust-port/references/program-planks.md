@@ -180,8 +180,8 @@ trampoline, a hand-written syscall stub) and the per-arch macros they need stay
 in a small C shim file, compiled in every knob state, with the C's flags. The
 Rust unit `extern`s the labels the asm defines. The asm text stays the C's on
 every architecture, so nothing needs re-verifying on targets CI does not run.
-`global_asm!` is Phase 2's call. A variadic the program *defines* lives in the
-same kind of shim (catalog §24).
+Phase 2 keeps it there too (*Phase 2*, step 6). A variadic the program
+*defines* lives in the same kind of shim (catalog §24).
 
 ### Constructors
 
@@ -221,7 +221,7 @@ mixed link keeps it. A constructor priority (`constructor(N)`) ports as
   raw pointers.
 - **Symbols stay local to the executable.** The release gate below catches a
   Rust symbol leaking into `.dynsym`.
-- Collapsing the seams into Rust paths is Phase 2.
+- Collapsing the seams into Rust paths is Phase 2 (*Phase 2*, step 2).
 
 ### Runtime
 
@@ -247,7 +247,7 @@ is not async-signal-safe (it calls `ulog`, `printf`, or runs a whole shutdown
 path), or of a post-`fork` child that calls non-async-signal-safe functions
 before `exec` (`getpwnam`, `initgroups`, `setuid`, logging), mirrors the C
 call for call. Each such handler or child gets an exceptions-ledger entry
-naming the C line. Phase 2 moves handlers to a self-pipe.
+naming the C line. Phase 2 moves handlers to a self-pipe (*Phase 2*, step 5).
 
 A handler is an `extern "C" fn(c_int)` installed through libc `signal` or
 `sigaction`, as the C installs it. Its body calls only async-signal-safe libc
@@ -326,6 +326,68 @@ new pin, and record it in the resync change:
 A change in any of these is an actionable item even when no ported function
 body changed, and the smoke or probe test that checks the installed program
 is updated in the same change.
+
+## Phase 2
+
+`c-to-rust-port`'s Phase 2 (churn-gated idiomatic upgrade) applies. This
+section adds what is specific to a program plank. Phase 2 starts once every
+unit of every executable in the plank is Rust and the faithful gate is green
+against all-Rust.
+
+1. **Re-measure churn at the start.** Against the pin current when Phase 2
+   starts, count each ported `.c` file's upstream commits in the 2 years
+   before the pin's commit date:
+   `git log --oneline --since=<pin date - 2y> <pin> -- <file>.c | wc -l`.
+   A file over the threshold (default: more than 20) is **hot**. Record each
+   hot file's count, the pin and the date in its member's `PORTING.md`. The
+   Phase 2 items' scope lines follow this list, not one measured earlier.
+   Hot files get the seam collapse and the `[D-light]` swaps only (`OwnedFd`,
+   `Option` over NULL, slices, the safe library wrappers at call sites):
+   their file statics stay `Global<T>`, structs embedding a C library's
+   members stay raw-pointer, and the control flow keeps mapping line for
+   line. Cold files may take `[D-mod]` and `[D-heavy]` changes, each with a
+   `// C:` anchor.
+2. **Seam collapse and knob retirement.** The first item per executable
+   shrinks its per-unit knob to none/all: the oracle compares the pure-C
+   build with all-Rust, and per-unit mixes end with the faithful phase.
+   Then cross-unit `extern "C"` calls become Rust paths, and shared
+   `#[no_mangle]` globals become owned state (cold files) or crate-path
+   access (hot files). A symbol the C ABI still needs (`main`, a
+   constructor, a callback a C library calls, a symbol another artefact
+   `extern`s) keeps `extern "C"`. The release gates still hold.
+3. **Library planks stay behind the C ABI.** The libraries the program links,
+   its own library planks included, stay linked through their C ABI, so
+   Phase 2 works over the C or the Rust library alike. Thin safe wrappers
+   (timers, fd watchers, child processes, buffer builders, IPC objects) live
+   in the shared-units `rlib`, and each executable adopts them call site by
+   call site. Linking a library as a Rust crate needs that library's own
+   Phase 2 first.
+4. **`alloc` over libc.** Still `no_std`, plus the `alloc` crate with a
+   `#[global_allocator]` whose `GlobalAlloc` calls libc `malloc`/`free`
+   (`posix_memalign` when the alignment exceeds `malloc`'s). Allocation
+   failure reaches the `panic_handler`, which aborts: one allowed site in the
+   panic lint, and in PID 1 a kernel panic (*Panic in PID 1*). `Box`, `Vec`
+   and `String` are allowed for owned state within the size budget. Memory
+   the C frees, or hands to a C library that frees it, still comes from
+   libc `malloc` at the C's call.
+5. **Contract frozen; by-products ledgered.** The program contract stays
+   byte for byte on the oracle. A mirrored C flaw (a truncated time, a
+   `kill(-1)`, a comparison that skips bytes) stays mirrored, fixed only by
+   a Resync that brings upstream's fix. A by-product of an idiom change (RAII
+   ending an error-path leak; a self-pipe replacing a handler that was not
+   async-signal-safe) gets one DIVERGENCES entry each, naming the item and
+   the C line.
+6. **Special targets.** Asm for architectures CI cannot run stays in the C
+   shim, with no `global_asm!`. A generated binary artefact (BPF, eBPF) may
+   move to a typed instruction builder only if its byte differential stays
+   equal; otherwise it stays faithful.
+7. **Item shape and gate.** One upgrade class per item, landed across every
+   executable (leaves first) before the next class starts, so a regression
+   bisects to one item. Each item passes the full faithful gate against
+   all-Rust (oracle with function reach and artefact differentials, release
+   gates, panic lint) and `faithful-port-review`'s *Phase 2 on a program
+   plank* checks. An item past about 1,500 changed lines lands as several
+   changes cut along the faithful unit order.
 
 ## Project rules go in PORTING.md
 
