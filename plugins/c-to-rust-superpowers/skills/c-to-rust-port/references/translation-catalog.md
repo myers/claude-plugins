@@ -483,27 +483,40 @@ Every ported item carries a `// C:` anchor on the line before it (attributes
 such as `#[no_mangle]` may sit between): `// C: <file>:<name>`, where `<name>`
 is the C function, `static` table or global, or header macro. A data item gets
 an anchor like a function does (`// C: blob.c:blob_type_minlen` on its
-`static`). A label inside a body can follow the name (`// C: tcp.c:tcp_input
+`static`). For owned state, put the anchor above the named field or local
+`let` binding. A label inside a body can follow the name (`// C: tcp.c:tcp_input
 err_free_buf:`). Trailing `// C:` comments inside code explain a line; they are
 not anchors and the harvest ignores them.
 
-The controller harvests `{C_REFERENCE_MAPPING}` with this awk, which pairs each
-anchor with the next `fn`, `static` or `const`, and drops an anchor followed by
-anything else:
+The controller harvests `{C_REFERENCE_MAPPING}` with this awk. It pairs an
+anchor with a function, static, constant, named field, or simple local binding.
+Attributes, comment lines and blank lines may intervene within the same file.
+Other code clears the pending anchor.
 
 ```sh
 awk '
+FNR == 1 { a = "" }
 /^[[:space:]]*\/\/ C: / { a = $0; sub(/.*\/\/ C: /, "", a); next }
 a && /^[[:space:]]*(pub[^ ]* )?((unsafe|const|extern "C") )*(fn|static|const) / {
-  match($0, /(fn|static( mut)?|const) [A-Za-z_][A-Za-z0-9_]*/)
+  match($0, /(fn|static( mut)?|const) (r#)?[A-Za-z_][A-Za-z0-9_]*/)
   print FILENAME ":" FNR ": " substr($0, RSTART, RLENGTH) " <-> " a; a = ""; next }
+a && match($0, /^[[:space:]]*let[[:space:]]+(mut[[:space:]]+)?(r#)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[:=;]/) {
+  binding = substr($0, RSTART, RLENGTH)
+  sub(/^[[:space:]]+/, "", binding)
+  sub(/[[:space:]]*[:=;]$/, "", binding)
+  print FILENAME ":" FNR ": " binding " <-> " a; a = ""; next }
+a && /^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?(r#)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*:[[:space:]]*[^:[:space:]]/ {
+  field = $0
+  sub(/^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?/, "", field)
+  sub(/[[:space:]]*:.*/, "", field)
+  print FILENAME ":" FNR ": field " field " <-> " a; a = ""; next }
 a && !/^[[:space:]]*(#\[|\/\/|$)/ { a = "" }
 ' src/*.rs
 ```
 
 On the libubox spike it maps all 39 anchors (37 functions, 2 tables). Compare
-its count with `grep -c '^\s*// C: '`: a difference is an anchor that does not
-sit on an item.
+its count with `grep -c '^\s*// C: '` to find files with anchors the harvest
+could not map.
 
 ## The API-surface axis (library planks)
 

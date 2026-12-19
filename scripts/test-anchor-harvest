@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -eu
+
+cd "$(dirname "$0")/.."
+catalog=plugins/c-to-rust-superpowers/skills/c-to-rust-port/references/translation-catalog.md
+program=$(awk '
+    /^## Anchor comments and the harvest$/ { section = 1 }
+    section && /^awk '\''$/ { program = 1; next }
+    program && /^'\'' src\/\*\.rs$/ { found = 1; exit }
+    program { print }
+    END { if (!found) exit 1 }
+' "$catalog")
+
+actual=$(awk "$program" <<'RUST'
+struct LibrarySearch {
+    // C: jail/elf.c:library_paths
+    // The list belongs to the search state.
+    library_paths: list_head,
+    // This comment has no C mapping.
+    unrelated: bool,
+    // C: jail/elf.c:libraries
+    pub(crate) libraries: avl_tree,
+    // C: jail/elf.c:type
+    r#type: u32,
+}
+
+// C: jail/netifd.c:run_ubusd
+#[allow(dead_code)]
+unsafe extern "C" fn run_ubusd() {
+    // C: jail/netifd.c:run_ubusd:req
+    let mut req: blob_buf = zeroed();
+    let unrelated = 1; // C: an inline explanation
+    let more = 2;
+    // C: jail/netifd.c:run_ubusd:stale
+    drop(req);
+    let unanchored = 0;
+    // C: jail/netifd.c:run_ubusd:pid
+    let pid;
+}
+
+// C: jail/elf.c:MAX_PATHS
+const MAX_PATHS: usize = 8;
+RUST
+)
+
+# For stdin, gawk sets FILENAME to "-" and BSD awk leaves it empty.
+diff -u <(cat <<'EXPECTED'
+:4: field library_paths <-> jail/elf.c:library_paths
+:8: field libraries <-> jail/elf.c:libraries
+:10: field r#type <-> jail/elf.c:type
+:15: fn run_ubusd <-> jail/netifd.c:run_ubusd
+:17: let mut req <-> jail/netifd.c:run_ubusd:req
+:24: let pid <-> jail/netifd.c:run_ubusd:pid
+:28: const MAX_PATHS <-> jail/elf.c:MAX_PATHS
+EXPECTED
+) <(printf '%s\n' "$actual" | sed 's/^-:/:/')
