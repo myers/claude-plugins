@@ -375,6 +375,10 @@ allocator through FFI: memory the library returns that consumers `free()`
 bindgen, exactly where the C does. Never use `Box`, `Vec`, `CString::into_raw`
 or a `#[global_allocator]`: a consumer's `free()` on Rust-allocated memory is
 heap corruption, even when the global allocator happens to be malloc today.
+One carve-out: Phase 2 of a program plank may install a `#[global_allocator]`
+over libc `malloc`/`free` and use `Box`/`Vec` for memory no C code frees
+(`program-planks.md` *Phase 2*, step 4). Memory that crosses to C still
+follows this section.
 The ownership cues in [Reading ownership intent](#reading-ownership-intent-out-of-c)
 ("caller frees → return `Box<T>`") apply only to memory no C code frees.
 

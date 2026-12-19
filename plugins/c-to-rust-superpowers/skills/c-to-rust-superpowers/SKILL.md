@@ -104,7 +104,8 @@ c-to-rust-superpowers new
   → brainstorming → writing-plans (shaped by c-to-rust-port; the plan records each unit's C reference)
   → per unit: subagent-driven-development (implementer → TDD; the behavior-pinning /
               differential test = c-to-rust-port "prove it", RED first) → ★ faithful-port-reviewer gate
-  → idiomatic phase: rust-correctness-by-construction (gated by diff-stability)
+  → idiomatic phase: rust-correctness-by-construction (gated by diff-stability;
+              a program plank follows program-planks.md *Phase 2*, ★ gate per item)
   → finishing-a-development-branch
 ```
 
@@ -152,7 +153,8 @@ c-to-rust-superpowers resync
           (.c, .h, tests, build files) = the work-list
           (program plank: plus the PROGRAM-CONTRACT DIFF — getopt strings, usage
            and error text, exit codes, socket and config paths, config file
-           format, signals — recorded in the resync change; a contract change
+           format, signals, environment variables and fds passed across
+           exec — recorded in the resync change; a contract change
            updates the smoke probe in the same change)
   → MAP each changed C hunk to its Rust via the diff-stable correspondence / anchor comments
   → CLASSIFY each: absorb-upstream-change | fix-revealed-port-bug | no-op-for-Rust
@@ -197,7 +199,13 @@ gate**.
   map, build lines), `{LIBRARY_PLANK}` with `no`, or, on a library plank, the
   stay-C headers and the unit's release-gate output, and `{PROGRAM_PLANK}` with
   `no`, or, on a program plank, the contract list, the constructors and their
-  order rule, and the unit's release-gate output.
+  order rule, the environment and fds it passes across `exec`, and the unit's
+  release-gate output (the oracle result with exec'd children's environment
+  and fd table, and the generated-artefact byte differential if the unit
+  builds one). For a Phase 2 item on a program plank, add `Phase 2`, the
+  item's upgrade kind, whether the member runs as PID 1, and the hot list
+  from the member's `PORTING.md` (each hot file with its count, pin and
+  date; `none` if no file is hot).
 - **Ported-units-only:** the gate runs **only on tasks whose diff touches ported units**
   (has C-reference anchors). Pure infra / test-harness / tooling tasks skip it.
 

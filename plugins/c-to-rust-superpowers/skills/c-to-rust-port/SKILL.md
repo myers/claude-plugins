@@ -161,9 +161,11 @@ diff-stability tags, and the reporting recipe — is in
   decide when it applies.
 - `references/program-planks.md` — the extra rules when the target is an
   executable (a program plank): the contract (argv, output bytes, exit codes,
-  files, sockets, signals, logs) met by calling the same C, the mixed
-  executable link and `main`, constructors, signal handlers, release gates,
-  and the program-contract diff on resync.
+  files, sockets, signals, logs, environment and fds across `exec`, generated
+  binary artefacts) met by calling the same C, the mixed executable link and
+  `main`, several artefacts from one package, asm shims, constructors, signal
+  handlers, PID 1, release gates, the program-contract diff on resync, and
+  Phase 2 for a program plank.
 
 ## Execution & review
 

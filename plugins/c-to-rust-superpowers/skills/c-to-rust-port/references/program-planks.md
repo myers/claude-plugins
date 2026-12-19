@@ -79,12 +79,17 @@ declaration; a variadic the program *defines* stays C in a shim (catalog §24).
     handle) stays `extern` in the `rlib`, so each executable binds its own.
     A shared unit flips in every executable that compiles it at once;
   - a shared object as a `staticlib` the C toolchain links SHARED
-    (`add_library(SHARED)` or the build system's equivalent) with
-    `-Wl,--exclude-libs,ALL`. A rustc `cdylib` drops the crt's `_init`/`_fini`
-    that the C `.so` defines; a `staticlib` without `--exclude-libs` exports
-    all of `core`. Gate it as a library plank's `.so` (`library-planks.md`
-    *Release gates*) and also hold its imported (undefined) `.dynsym` equal to
-    C's: a preloaded object's imports are part of what it does to its host.
+    (`add_library(SHARED)` or the build system's equivalent) with a version
+    script made from the C `.so`'s defined `.dynsym` (`library-planks.md`
+    *Export list*). A rustc `cdylib` leaves the crt's `_init`/`_fini` that the
+    C `.so` exports out of `.dynsym`; a `staticlib` linked with no version
+    script exports all of `core`. Not `-Wl,--exclude-libs,ALL`: it also hides
+    the object's own `#[no_mangle]` exports once their unit is Rust. The rest
+    of the link follows `library-planks.md` *Link shape*, plus the
+    `rust_eh_personality` stub if the import shows up undefined. Gate it
+    as a library plank's `.so` (`library-planks.md` *Release gates*) and also
+    hold its imported (undefined) `.dynsym` equal to C's: a preloaded object's
+    imports are part of what it does to its host.
 - **The reference set** covers the program's `.c` files and private headers,
   the build lines that compile and link the executable, the upstream tests
   that run it, and any shipped config or init files it reads.
@@ -233,21 +238,29 @@ contract already goes through libc (`getopt`, `printf`, `exit`, `signal`), so
 std buys nothing and costs a large share of a small executable.
 
 **Panic in PID 1.** No special path: the `panic_handler` calls libc `abort()`
-in every binary. In PID 1, `abort()` kills init, so a Rust panic is a kernel
-panic ("Attempted to kill init"), not whatever crash path the C installed
-(a `SIGSEGV` handler that logs and reboots, say). A member that runs as PID 1
-says so in its `PORTING.md`. `overflow-checks` stay on, so every C unsigned
-operation that can wrap must use `wrapping_*` (`library-planks.md` *Overflow must not depend on the
-build profile*): a missed one is a kernel panic where the C wrapped.
+in every binary. In PID 1 the outcome depends on the libc. musl's `abort()`
+blocks signals and then crashes, so init dies and the kernel panics
+("Attempted to kill init"). glibc's ends in a faulting instruction, which on
+some versions enters a `SIGSEGV` handler the C installed. Plan for the kernel
+panic: either way a Rust panic does not take the C's own crash path (a
+`SIGSEGV` handler that logs and reboots, say) the way the C reaches it. A
+member that runs as PID 1 says so in its `PORTING.md`. `overflow-checks` stay
+on, unless the size gate forces `false` in both profiles and the plan records
+it (`library-planks.md` *Overflow must not depend on the build profile*).
+With them on, every C unsigned operation that can wrap must use `wrapping_*`:
+a missed one is a kernel panic where the C wrapped.
 
 ### Signal handlers and fork children
 
 The rule below binds **new** handler code. A faithful port of a C handler that
 is not async-signal-safe (it calls `ulog`, `printf`, or runs a whole shutdown
-path), or of a post-`fork` child that calls non-async-signal-safe functions
-before `exec` (`getpwnam`, `initgroups`, `setuid`, logging), mirrors the C
-call for call. Each such handler or child gets an exceptions-ledger entry
-naming the C line. Phase 2 moves handlers to a self-pipe (*Phase 2*, step 5).
+path) mirrors the C call for call. So does a post-`fork` child that calls
+non-async-signal-safe functions before `exec` (`getpwnam`, `initgroups`,
+logging) when the parent is multithreaded at the `fork` or the C uses
+`vfork`. Each such handler or child gets an exceptions-ledger entry naming
+the C line. In a single-threaded parent the `fork` child is ordinary code and
+needs no entry. Phase 2 leaves a mirrored handler as Phase 1 left it; only a
+Resync that brings upstream's change alters it (*Phase 2*, step 5).
 
 A handler is an `extern "C" fn(c_int)` installed through libc `signal` or
 `sigaction`, as the C installs it. Its body calls only async-signal-safe libc
@@ -303,8 +316,10 @@ the C baseline), with these program-specific points:
   (`/proc/<pid>/fdinfo`) of every exec'd child, for both builds.
 - **Generated binary artefacts** are compared byte for byte, C vs Rust, by a
   unit differential that dumps the instructions (an `LD_PRELOAD` shim on
-  `prctl`/`seccomp`/`bpf`, or a test driver calling the builder). Behavioural
-  checks run on top where the artefact can be loaded.
+  `prctl` and `syscall`, since `seccomp` and `bpf` have no libc wrapper, or a
+  test driver calling the builder). Canonicalise the map fds an eBPF program
+  embeds, the same way for both builds. Behavioural checks run on top where
+  the artefact can be loaded.
 - **Function reach:** before porting a unit, show which of its functions the
   scenarios execute (coverage or a breakpoint trace). An unreached function
   gets a scenario, green on pure C first, in its own change.
@@ -341,8 +356,11 @@ against all-Rust.
    A file over the threshold (default: more than 20) is **hot**. Record each
    hot file's count, the pin and the date in its member's `PORTING.md`. The
    Phase 2 items' scope lines follow this list, not one measured earlier.
-   Hot files get the seam collapse and the `[D-light]` swaps only (`OwnedFd`,
-   `Option` over NULL, slices, the safe library wrappers at call sites):
+   The shared-units `rlib` has no `PORTING.md` of its own: every executable
+   that compiles a shared unit records it, and the unit counts as PID 1 code
+   if any of them runs as PID 1.
+   Hot files get the seam collapse and the `[D-light]` swaps only (`Option`
+   over NULL, slices, the safe library wrappers at call sites):
    their file statics stay `Global<T>`, structs embedding a C library's
    members stay raw-pointer, and the control flow keeps mapping line for
    line. Cold files may take `[D-mod]` and `[D-heavy]` changes, each with a
@@ -360,34 +378,54 @@ against all-Rust.
    Phase 2 works over the C or the Rust library alike. Thin safe wrappers
    (timers, fd watchers, child processes, buffer builders, IPC objects) live
    in the shared-units `rlib`, and each executable adopts them call site by
-   call site. Linking a library as a Rust crate needs that library's own
+   call site, so a wrapper lands in the `rlib` before its first adoption.
+   Linking a library as a Rust crate needs that library's own
    Phase 2 first.
 4. **`alloc` over libc.** Still `no_std`, plus the `alloc` crate with a
    `#[global_allocator]` whose `GlobalAlloc` calls libc `malloc`/`free`
    (`posix_memalign` when the alignment exceeds `malloc`'s). Allocation
    failure reaches the `panic_handler`, which aborts: one allowed site in the
-   panic lint, and in PID 1 a kernel panic (*Panic in PID 1*). `Box`, `Vec`
-   and `String` are allowed for owned state within the size budget. Memory
-   the C frees, or hands to a C library that frees it, still comes from
-   libc `malloc` at the C's call.
+   panic lint (step 7), and in PID 1 a kernel panic (*Panic in PID 1*).
+   `Box`, `Vec` and `String` are allowed for owned state within the size
+   budget. Where the C handles the allocation's failure (a NULL check that
+   returns an error or logs), the swap turns that path into an abort: each
+   such swap gets a DIVERGENCES entry naming the C line, and in PID 1 it is
+   not allowed (that allocation stays libc `malloc` with the C's check).
+   Memory the C frees, or hands to a C library that frees it, still comes
+   from libc `malloc` at the C's call.
 5. **Contract frozen; by-products ledgered.** The program contract stays
-   byte for byte on the oracle. A mirrored C flaw (a truncated time, a
-   `kill(-1)`, a comparison that skips bytes) stays mirrored, fixed only by
-   a Resync that brings upstream's fix. A by-product of an idiom change (RAII
-   ending an error-path leak; a self-pipe replacing a handler that was not
-   async-signal-safe) gets one DIVERGENCES entry each, naming the item and
-   the C line.
+   byte for byte on the oracle. A **flaw** is C behaviour observable through
+   a contract item (a truncated time, a `kill(-1)`, a comparison
+   that skips bytes, a handler that is not async-signal-safe): it stays
+   mirrored, fixed only by a Resync that brings upstream's fix. A self-pipe
+   in place of a mirrored handler is such a fix (it adds fds to the table
+   and moves the handler's work), so Phase 2 does not make it. A
+   **by-product** is a change an idiom brings with it that no contract item
+   can observe (RAII ending an error-path memory leak; the oracle's memcheck
+   leak count may fall, never rise): each gets one DIVERGENCES entry, naming
+   the item and the C line.
 6. **Special targets.** Asm for architectures CI cannot run stays in the C
    shim, with no `global_asm!`. A generated binary artefact (BPF, eBPF) may
    move to a typed instruction builder only if its byte differential stays
    equal; otherwise it stays faithful.
-7. **Item shape and gate.** One upgrade class per item, landed across every
-   executable (leaves first) before the next class starts, so a regression
-   bisects to one item. Each item passes the full faithful gate against
-   all-Rust (oracle with function reach and artefact differentials, release
-   gates, panic lint) and `faithful-port-review`'s *Phase 2 on a program
-   plank* checks. An item past about 1,500 changed lines lands as several
-   changes cut along the faithful unit order.
+7. **Item shape and gate.** One **upgrade kind** per item. The kinds are
+   knob retirement, seam collapse, library-wrapper adoption, `alloc`
+   adoption, and each catalog § swap on its own (§1 NULL→`Option`, §13
+   slices, and so on). The item's scope line names its kind. A kind lands
+   across every executable before the next kind starts, leaves first: an
+   executable that shares no unit with another, then the ones that share
+   units, then the shared-units `rlib`'s own units (new wrappers go in
+   earlier, step 3). So a regression bisects to one item.
+   Each item passes the full faithful gate against all-Rust (oracle with
+   function reach and artefact differentials, release gates, panic lint) and
+   `faithful-port-review`'s *Phase 2 on a program plank* checks. The **panic
+   lint** is the plank's CI check, named in `PORTING.md`, that the Rust has
+   no panic site outside the allowed list `PORTING.md` keeps (no `unwrap`,
+   `expect`, panicking `a[i]` indexing or plain arithmetic on a C-derived
+   integer; ledgered `ub-trap` sites are on the list). If the plank has no
+   such check yet, the first Phase 2 item adds it.
+   An item past about 1,500 changed lines lands as several changes cut along
+   the faithful unit order.
 
 ## Project rules go in PORTING.md
 

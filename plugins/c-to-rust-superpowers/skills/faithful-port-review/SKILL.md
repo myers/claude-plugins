@@ -300,11 +300,13 @@ UB-ladder and ledger checks (5-8) apply here unchanged.
    installation. Any std call, possible panic (indexing, `unwrap`, a trapping
    overflow check), allocation or lock in a handler is CRITICAL. Dispositions
    (`SIG_IGN`, `SIG_DFL`) are set as the C sets them. **Mirrored exception:**
-   where the C handler, or a post-`fork` child before `exec`, itself calls
-   non-async-signal-safe functions, the Rust mirrors it call for call and the
+   where the C handler itself calls non-async-signal-safe functions, or a
+   post-`fork` child does before `exec` (in a parent that is multithreaded at
+   the `fork`, or after `vfork`), the Rust mirrors it call for call and the
    ledger has an entry naming the C line. A mirrored handler or child without
    that entry is IMPORTANT; one "fixed" to be async-signal-safe (calls
-   dropped, moved to a self-pipe) is an unledgered divergence, CRITICAL.
+   dropped, moved to a self-pipe) is a divergence, CRITICAL, in Phase 2 too.
+   A `fork` child of a single-threaded parent is ordinary code: no entry.
 6. **Seams and globals.** Cross-unit calls go through the `extern "C"` symbol,
    Rust to Rust included. A global the unit's `.c` defined is
    `#[no_mangle]`-defined with the C type and initial value; other units reach
@@ -390,32 +392,46 @@ oxidation — flag it.
 ### Phase 2 on a program plank
 
 When the diff is a Phase 2 item on a program plank (`program-planks.md`
-*Phase 2*), the oxidation lens also checks:
+*Phase 2*), the dispatch's `{PROGRAM_PLANK}` says so, names the item's
+upgrade kind and carries the hot list. The oxidation lens also checks:
 
 1. **Byte- and behaviour-identical** against all-Rust's faithful baseline:
    the oracle and the artefact differentials are green and unchanged, and
    the behaviour-pinning tests are byte-identical (above).
-2. **Churn gate.** Read the hot list from the member's `PORTING.md` (the
-   count measured at Phase 2 start, not a guess). On a hot file, anything
-   past the seam collapse and the `[D-light]` swaps (`OwnedFd`, `Option`,
-   slices, wrapper calls) is IMPORTANT: a file static moved out of
+2. **Churn gate.** Read the hot list in the dispatch (the member
+   `PORTING.md`'s list: the count measured at Phase 2 start, not a guess). A
+   Phase 2 dispatch with no hot list is IMPORTANT. On a hot file, anything
+   past the seam collapse and the `[D-light]` swaps (`Option`, slices,
+   wrapper calls) is IMPORTANT: a file static moved out of
    `Global<T>`, a struct embedding a C library's members made safe, or
    control flow that no longer maps line for line. A `[D-mod]`/`[D-heavy]`
    change on a cold file without a `// C:` anchor is IMPORTANT.
-3. **One class per item.** A second upgrade class in the same diff is
-   IMPORTANT: the item no longer bisects.
+3. **One kind per item.** The dispatch names the item's upgrade kind (knob
+   retirement, seam collapse, library-wrapper adoption, `alloc` adoption, or
+   one catalog § swap; `program-planks.md` *Phase 2*, step 7). A second
+   upgrade kind in the same diff is IMPORTANT: the item no longer bisects.
 4. **C ABI kept where needed.** `main`, constructors, callbacks a C library
    calls and symbols another artefact `extern`s stay `extern "C"`, and the
    release gates still pass. A library plank linked as a Rust crate instead
    of through its C ABI is IMPORTANT.
 5. **Allocator.** `alloc` goes through a `GlobalAlloc` over libc
-   `malloc`/`free`; OOM aborts. Memory the C frees, or hands to a C library
-   that frees it, still comes from libc `malloc` at the C's call: an
-   `alloc` `Box`/`Vec` handed to C's `free` is CRITICAL.
-6. **Contract frozen.** A mirrored C flaw "fixed" by the item is an
-   unledgered divergence, CRITICAL: only a Resync fixes those. Each
-   by-product of the idiom (an error-path leak RAII now ends, a self-pipe
-   handler) has its own DIVERGENCES entry; a missing one is IMPORTANT.
+   `malloc`/`free`; OOM aborts. On a Phase 2 item this check replaces the
+   non-crossing hit rule of Program check 8 and Library check 4: a
+   `Box`/`Vec`/`String`/`global_allocator` hit on memory no C code frees is
+   not a finding. Memory the C frees, or hands to a C library that frees it,
+   still comes from libc `malloc` at the C's call: an `alloc` `Box`/`Vec`
+   handed to C's `free` is CRITICAL. Where the C handles the allocation's
+   failure (a NULL check that returns or logs), the swap needs a DIVERGENCES
+   entry naming the C line (missing = IMPORTANT); in a member that runs as
+   PID 1 such a swap is CRITICAL. Outside PID 1, the abort path of a ledgered
+   swap is not also a finding under Program check 1 or 2.
+6. **Contract frozen.** A flaw is C behaviour observable through a contract
+   item; a mirrored flaw "fixed" by the item is a divergence,
+   CRITICAL: only a Resync fixes those. A self-pipe in place of a mirrored
+   handler is such a fix (new fds, moved work). A by-product is a change of
+   the idiom that no contract item can observe (an error-path memory leak
+   RAII now ends, so memcheck's leak count falls): each has its own DIVERGENCES entry; a missing one is
+   IMPORTANT.
 7. **Special targets.** Untestable-arch asm stays in the C shim (`asm!`,
    `global_asm!` = IMPORTANT). A typed BPF builder ships only with the byte
    differential equal; any differing instruction is CRITICAL.
@@ -539,7 +555,7 @@ divergence review; never fold gaps into `DIVERGENCES`):
 ```
 METHOD GAPS  (method debt. port faithful now. cost later. NOT divergence)
 - MISSING PROVE-TEST. `unit` (ports `ref.c:fn`). no behavior-pin test. no oracle.
-- OVER-OXIDIZE HOT FILE. `file:line` [D-heavy] on `ref.c` (hot: N commit/month). resync cost.
+- OVER-OXIDIZE HOT FILE. `file:line` [D-heavy] on `ref.c` (hot: N commits in the 2y before the pin). resync cost.
 - MISSING ANCHOR. `file:line` ports `ref.c:fn`. no greppable `// C: <file>:<name>` (prose-only no count). gate-harvest no land. ([D-heavy] also = resync no landing.)
 
 (empty -> "no method gap found")

@@ -221,17 +221,23 @@ Subagent (general-purpose):
       ".init_array"]` static; order rule from the plan holds.
     - **Signal handlers:** async-signal-safe libc only, read only a
       `Global<T>`; std, panic, alloc or lock in a handler = CRITICAL. Where
-      the C handler or post-`fork` child is itself unsafe, Rust mirrors it
-      call for call with a ledger entry naming the C line (missing entry =
-      IMPORTANT; "fixed" handler = CRITICAL).
+      the C handler is itself unsafe, or a post-`fork` child is (parent
+      multithreaded at the `fork`, or `vfork`), Rust mirrors it call for
+      call with a ledger entry naming the C line (missing entry = IMPORTANT;
+      "fixed" handler = CRITICAL). Single-threaded parent's `fork` child =
+      ordinary code, no entry.
     - **Asm shims:** top-level `__asm__` stays in the C shim; Rust `extern`s
       the labels. Asm re-typed into Rust = IMPORTANT.
-    - **Env and fds across `exec`:** same `setenv`/`unsetenv`/`getenv` names
-      and values, same `FD_CLOEXEC` state per fd. Changed = CRITICAL.
+    - **Env and fds across `exec`:** same `setenv`/`unsetenv`/`putenv`/
+      `clearenv`/`getenv` calls, names and values, same `FD_CLOEXEC` state
+      per fd. Changed = CRITICAL.
     - **Generated artefacts:** BPF/eBPF bytes equal C's by the dispatched
       differential. Missing = IMPORTANT; differing = CRITICAL.
     - **Seams/globals:** cross-unit calls through `extern "C"`; globals
       `#[no_mangle]` with C type and initial value, reached by raw pointer.
+    - **Allocator/runtime:** libc `malloc`/`free` where the C calls them, no
+      `Box`/`Vec`/`alloc` (Phase 2 items: see below); `no_std`,
+      `panic = "abort"`.
     - **Gates:** `DT_NEEDED` and defined `.dynsym` equal C's; size in budget.
 
     ## Tolerate correct-by-construction oxidation — but verify, do not trust
@@ -269,16 +275,24 @@ Subagent (general-purpose):
     device, the test has a blind spot exactly the size of the emit-wrapper's
     post-processing — flag it, and check that wrapper (item 11) by hand.
 
-    **Phase 2 on a program plank** (the dispatch names a Phase 2 item): also
-    check, per the skill's *Phase 2 on a program plank*: hot files (the
-    member `PORTING.md`'s churn list) take only seam collapse and
-    `[D-light]` swaps (more = IMPORTANT); `// C:` anchors on every cold-file
-    `[D-mod]`/`[D-heavy]` change; one upgrade class per item; `main`,
-    constructors, C-library callbacks and cross-artefact symbols stay
-    `extern "C"`; `alloc` over libc `malloc`/`free`, and an `alloc` buffer
-    handed to C's `free` = CRITICAL; a mirrored C flaw "fixed" = CRITICAL;
-    each idiom by-product has a DIVERGENCES entry (missing = IMPORTANT);
-    asm stays in the C shim; typed BPF only with equal bytes.
+    **Phase 2 on a program plank** (the Program plank block above names a
+    Phase 2 item, its upgrade kind and the hot list): also check, per the
+    skill's *Phase 2 on a program plank*: hot files (the listed ones) take
+    only seam collapse and `[D-light]` swaps (more = IMPORTANT; no hot list
+    in the dispatch = IMPORTANT); `// C:` anchors on every cold-file
+    `[D-mod]`/`[D-heavy]` change (missing = IMPORTANT); one upgrade kind per
+    item, the one named (a second = IMPORTANT); `main`, constructors,
+    C-library callbacks and cross-artefact symbols stay `extern "C"`; a
+    library plank linked as a Rust crate = IMPORTANT; `alloc` over libc `malloc`/`free` (here `Box`/`Vec`
+    on memory no C frees is not a finding), an `alloc` buffer handed to C's
+    `free` = CRITICAL, a swap of an allocation whose failure the C handles
+    needs a DIVERGENCES entry (missing = IMPORTANT; in PID 1 = CRITICAL;
+    ledgered outside PID 1, its abort is not an exit-path or C-call finding); a
+    mirrored C flaw "fixed", a self-pipe handler included = CRITICAL; each
+    idiom by-product (not observable through the contract) has a
+    DIVERGENCES entry (missing = IMPORTANT); asm stays in the C shim
+    (asm in Rust = IMPORTANT); typed BPF only with equal bytes (differing =
+    CRITICAL).
 
     ## Adversarially verify before reporting
 
@@ -378,7 +392,7 @@ Subagent (general-purpose):
 - `{DIFF_FILE}` — absolute path of a file holding `git diff {BASE_SHA}..{HEAD_SHA}` and nothing else (for a merge-resolution gate, `git show --remerge-diff <merge>`; put each side's new callers of anything the other side changed in `{WIRING}`): no `git log`, no commit subjects. Do not hand over subagent-driven-development's review package; its `git log --oneline` leaks the porter's prose. A file, not inline, so the diff stays out of the controller's context.
 - `{WIRING}` — pre-existing files the unit relies on but the diff does not change (C shim, `exports.map`, build-system lines, bindgen invocation, `Cargo.toml` profiles): path plus the relevant lines, or `none`.
 - `{LIBRARY_PLANK}` — `no` unless the target is a library C consumers link. If it is: the headers whose inlines and macros stay C (from the plan), and this unit's release-gate output against the pure-C build (exports and versions, SONAME and `DT_NEEDED`, stripped size ratio, oracle result).
-- `{PROGRAM_PLANK}` — `no` unless the target builds an executable. If it does: the program's contract list (from the plan), its constructors and their order rule, the environment and fds it passes across `exec`, and this unit's release-gate output against the pure-C build (`DT_NEEDED`, defined `.dynsym`, stripped size ratio, oracle result including exec'd children's env and fd table, and the generated-artefact byte differential if the unit builds one).
+- `{PROGRAM_PLANK}` — `no` unless the target builds an executable. If it does: the program's contract list (from the plan), its constructors and their order rule, the environment and fds it passes across `exec`, and this unit's release-gate output against the pure-C build (`DT_NEEDED`, defined `.dynsym`, stripped size ratio, oracle result including exec'd children's env and fd table, and the generated-artefact byte differential if the unit builds one). For a Phase 2 item (`program-planks.md` *Phase 2*), also: `Phase 2`, the item's upgrade kind, whether the member runs as PID 1, and the hot list from the member's `PORTING.md` (each hot file with its count, pin and date; `none` if no file is hot).
 - `{C_REFERENCE_MAPPING}` — one line per changed Rust unit (function, `static`/`const`, header-macro expansion): `rust_file.rs:item ↔ ref_path:name`. The controller **harvests this from the `// C: <file>:<name>` anchors in the diff** with the awk in `c-to-rust-port`'s catalog, *Anchor comments and the harvest*. If a unit has no greppable anchor — only **prose** ties it to the reference (a doc-comment "Mirrors FreeBSD `foo()`"), as is typical of a **pre-skill / `remediate` port** — the controller resolves and adds the mapping line from the prose so the gate can still run, **but must also (1) report it as `MISSING ANCHOR` in the sweep's `METHOD GAPS` block and (2) back-fill the real `// C:` anchor into the code** — a hand-resolved anchor is method debt, not a free pass (see `c-to-rust-superpowers` D3). Any unit whose reference cannot be located at all is listed so the reviewer logs it under NOT REACHED.
 
 **Reviewer returns:** DIVERGENCES (CRITICAL / IMPORTANT / MAYBE-CbC), VERDICT, NOT-REACHED — caveman voice, divergences only.
