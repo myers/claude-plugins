@@ -12,10 +12,10 @@ from libubox (OpenWrt's foundational utility library), the worked example.
 
 Apply this file when the answer to the **library-plank check** is yes: *is the
 target a library that C consumers link?* Every mode of `c-to-rust-superpowers`
-(`new`, `remediate`, `resync`) asks it at entry. A plugin loaded by one host
-or a Rust-only crate answers no; skip this file. A program answers no too and
-follows [`program-planks.md`](program-planks.md), which reuses the seam,
-oracle, runtime and ledger rules below.
+(`new`, `remediate`, `resync`) asks it at entry. A Rust-only crate answers no;
+skip this file. A program, or a plugin that a program loads with `dlopen`,
+answers no too and follows [`program-planks.md`](program-planks.md), which
+reuses the seam, oracle, runtime and ledger rules below.
 
 When it applies, each section below adds to the normal method; it does not
 replace it. The plan names which sections it used. The review gate runs

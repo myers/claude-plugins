@@ -86,10 +86,12 @@ skip it.
 
 ### The program-plank check
 
-Ask: **does the target build an executable?** If yes, the port is a program
-plank: load the `c-to-rust-port` skill's `references/program-planks.md` and
-apply it alongside this spine (it points back to `library-planks.md` for the
-shared plank rules). A package that ships a library and a program answers yes
+Ask: **does the target build an executable, or a plugin that a program loads
+with `dlopen`?** If yes, load the `c-to-rust-port` skill's
+`references/program-planks.md` and apply it alongside this spine (it points back
+to `library-planks.md` for the shared plank rules). An executable is a program
+plank; a plugin is a plugin plank, covered by that file's *Plugins and their
+host*. A package that ships a library and a program answers yes
 to both checks: each target is its own plank. If no, skip it.
 
 ## The three modes in detail
@@ -154,7 +156,7 @@ c-to-rust-superpowers resync
           (program plank: plus the PROGRAM-CONTRACT DIFF — getopt strings, usage
            and error text, exit codes, socket and config paths, config file
            format, signals, environment variables and fds passed across
-           exec — recorded in the resync change; a contract change
+           exec, plugin headers — recorded in the resync change; a contract change
            updates the smoke probe in the same change)
   → MAP each changed C hunk to its Rust via the diff-stable correspondence / anchor comments
   → CLASSIFY each: absorb-upstream-change | fix-revealed-port-bug | no-op-for-Rust
@@ -202,7 +204,8 @@ gate**.
   order rule, the environment and fds it passes across `exec`, and the unit's
   release-gate output (the oracle result with exec'd children's environment
   and fd table, and the generated-artefact byte differential if the unit
-  builds one). For a Phase 2 item on a program plank, add `Phase 2`, the
+  builds one). For a plugin or a program that loads plugins, add the plugin
+  inputs the template's `{PROGRAM_PLANK}` entry lists. For a Phase 2 item on a program plank, add `Phase 2`, the
   item's upgrade kind, whether the member runs as PID 1, and the hot list
   from the member's `PORTING.md` (each hot file with its count, pin and
   date; `none` if no file is hot).

@@ -14,10 +14,12 @@ differs and adds what only a program has.
 ## When this applies
 
 Apply this file when the answer to the **program-plank check** is yes: *does
-the target build an executable?* Every mode of `c-to-rust-superpowers` (`new`,
+the target build an executable, or a plugin that a program loads with
+`dlopen`?* Every mode of `c-to-rust-superpowers` (`new`,
 `remediate`, `resync`) asks it at entry, beside the library-plank check. A
 package can answer yes to both (a library and the daemon that ships with it):
-each target is its own plank, and each follows its own file.
+each target is its own plank, and each follows its own file. For a plugin, and
+for a program that loads plugins, read *Plugins and their host* first.
 
 When it applies, each section below adds to the normal method. The plan names
 which sections it used. The review gate runs `faithful-port-review`'s
@@ -64,7 +66,8 @@ declaration; a variadic the program *defines* stays C in a shim (catalog §24).
 
 - **One crate per program**, a `staticlib`, with its own `PORTING.md` (the
   plank's project rules and mirrored C behaviours), `DIVERGENCES.md`,
-  `ported-units` and oracle.
+  `ported-units` and oracle. A host and its plugins share one set
+  (*Plugins and their host*).
 - **When the program shares a source package with a library plank**, the
   program crate is a member of the library plank's Cargo workspace: one
   `vendor/`, one `Cargo.lock`, one reference pin (`REFERENCE.md` gains a
@@ -89,7 +92,8 @@ declaration; a variadic the program *defines* stays C in a shim (catalog §24).
     `rust_eh_personality` stub if the import shows up undefined. Gate it
     as a library plank's `.so` (`library-planks.md` *Release gates*) and also
     hold its imported (undefined) `.dynsym` equal to C's: a preloaded object's
-    imports are part of what it does to its host.
+    imports are part of what it does to its host. A `dlopen`ed plugin gets load
+    tests in place of that import check (*Plugins and their host*).
 - **The reference set** covers the program's `.c` files and private headers,
   the build lines that compile and link the executable, the upstream tests
   that run it, and any shipped config or init files it reads.
@@ -324,6 +328,122 @@ the C baseline), with these program-specific points:
   scenarios execute (coverage or a breakpoint trace). An unreached function
   gets a scenario, green on pure C first, in its own change.
 
+## Plugins and their host
+
+A **plugin plank** replaces a shared object that a program, its **host**, loads
+with `dlopen` and enters through one symbol it looks up. The host is a program
+plank when the port covers it too. This section adds to the rest of this file
+for both of them, and replaces the rules it names. Examples come from rpcd, an
+OpenWrt daemon that loads `file.so`, `ucode.so` and others.
+
+### The two-way contract
+
+**Unmodified C plugins load into the Rust host, and the Rust plugins load into
+the C host.** Plugins and hosts ship separately, so either side can meet a C
+counterpart that nobody rebuilds.
+
+- **The contract is the plugin headers:** the struct behind the plugin symbol,
+  the table of functions the host hands to a plugin, and every type those reach,
+  callback arguments and embedded library structs included (rpcd: `struct
+  rpc_plugin`, `struct rpc_daemon_ops`, and through a callback `struct
+  rpc_session` with its libubox tree and timer members).
+- **The headers stay byte-identical to the pin.** A CI check compares them.
+- **The struct types are generated from the headers,** as in
+  `library-planks.md` *Header contract*, with bindgen's size and offset checks
+  compiled in **for each supported architecture**: bindings generated for one
+  architecture prove nothing about another's padding.
+- **The plugin symbol is writable data.** It is a `#[no_mangle] pub static mut`
+  of the generated type with the C's initial value, since the host may write to
+  it (rpcd links its `list` member into the host's list). Both sides reach
+  shared structs through raw pointers.
+- **The host loads as the C does:** same directory, file filter and order, same
+  `dlopen` flags, same symbol name, same handling of a plugin that fails.
+  These are program-contract items.
+
+### One owner for the generated types
+
+The shared-units `rlib` (`common`) owns the generated C types for the plugin
+headers and for every library more than one crate uses, and every crate takes
+them from there, **from the first plumbing commit**. Two crates that each run
+bindgen over one header get two distinct Rust types, so neither can call the
+other's functions without casts; procd's crates had to be reworked for this in
+Phase 2. Bindings for a library only one plugin links may stay in that plugin's
+crate, with the types `common` already has blocklisted there and imported.
+
+### Linking a plugin
+
+One `staticlib` per plugin. The C toolchain links it, and the build system's
+target type stays the C's: a CMake plugin is a `MODULE`, so a helper that tests
+for `SHARED_LIBRARY` must accept `MODULE_LIBRARY` too.
+
+```
+-Wl,--whole-archive librs_units.a -Wl,--no-whole-archive librs.a
+-Wl,--gc-sections -Wl,--version-script=plugin.map
+```
+
+- `librs_units.a` is the crate's own object (*Link point*); the full staticlib
+  follows as a plain archive.
+- `plugin.map` exports only the plugin symbol, `_init` and `_fini`:
+  `{ global: rpc_plugin; _init; _fini; local: *; };`. The crt decides whether
+  `_init` and `_fini` are visible at all (OpenWrt's musl toolchain exports them,
+  a glibc host may not), and GNU ld accepts a listed name the link lacks.
+- Not `-Wl,--exclude-libs,ALL`: it hides the plugin symbol, and the host's
+  `dlsym` then finds nothing.
+- The library list stays the C plugin's, even where that leaves out a library
+  the plugin calls: the host supplies it (rpcd: `ucode.so` names only libucode
+  and gets libubox and libubus from the daemon). So the host's `DT_NEEDED`
+  is part of the plugin contract too.
+
+### Proof
+
+1. **Release gates in library mode, per `.so`,** on every unit, against the
+   pure-C build: exported symbols equal C's, with the type, binding and
+   `st_size` of the plugin symbol; SONAME and `DT_NEEDED` equal C's; stripped
+   size within budget. The host keeps the executable gates (*Release gates*).
+2. **Load tests both ways, with `LD_BIND_NOW=1`:** C host with the Rust plugins,
+   Rust host with the C plugins. They replace the import-list gate that a
+   preloaded object gets (*Crate layout*): a plugin's imports may differ from
+   C's, but each must resolve. Bind-now is what makes that visible. A host that
+   opens with `RTLD_LAZY` loads a C plugin with a missing function and fails
+   only at the first call. Assert that each plugin initialised (its objects or
+   commands are there), because a host may log a failed load and carry on.
+   Make the two mixes by combining files from the pure-C and the Rust build.
+3. **A small C test plugin,** compiled against the shipped headers and loaded
+   into both hosts with equal output. It calls every function in the host's
+   table, reads every data pointer in it, registers every callback, and reads
+   every field of the structs a callback receives. The real plugins may leave
+   part of the table unused (rpcd: none registers a session callback).
+4. **Oracle:** every scenario that reaches a plugin or state shared with one
+   runs on pure C, on the Rust build and on both mixes.
+
+### One set of notes
+
+A host and its plugins share one `PORTING.md`, `DIVERGENCES.md`, `ported-units`,
+`oracle/` and `smoke/`, at the workspace root. This replaces the one set per
+artefact of *Crate layout*. Each `DIVERGENCES.md` entry gains a line naming the
+output it applies to (`- Output: file.so`), and `D<n>` ids run across all of
+them. Where a rule in this file says a member's `PORTING.md`, use the shared one
+and name the output.
+
+### Resync
+
+The *program-contract diff* also covers the plugin headers. A changed header
+affects the host and every plugin: regenerate the types for each architecture,
+rebuild the test plugin, and rerun both mixes.
+
+### Phase 2 for plugins and hosts
+
+- **Types in the plugin headers stay in C layout for good.** They stay the
+  generated ones, and a live object a plugin can see has one copy, the C one.
+  Safe methods may wrap them. State private to a file becomes ordinary Rust
+  under the usual Phase 2 rules.
+- **The plugin symbol, the functions in the host's table and the callbacks stay
+  `extern "C"`** through the seam collapse and every later item.
+- **The two host/plugin mixes outlive the build switch.** Shrinking the knob to
+  none/all (*Phase 2*, step 2) ends the per-unit mixes only. Both mixes combine
+  files from two whole builds, so they stay in the oracle on every Phase 2 item
+  and after it.
+
 ## Resync: the program-contract diff
 
 A resync of a program plank (`c-to-rust-superpowers` `resync` mode) adds one
@@ -367,7 +487,8 @@ against all-Rust.
    `// C:` anchor.
 2. **Seam collapse and knob retirement.** The first item per executable
    shrinks its per-unit knob to none/all: the oracle compares the pure-C
-   build with all-Rust, and per-unit mixes end with the faithful phase.
+   build with all-Rust, and per-unit mixes end with the faithful phase
+   (host/plugin mixes stay: *Plugins and their host*).
    Then cross-unit `extern "C"` calls become Rust paths, and shared
    `#[no_mangle]` globals become owned state (cold files) or crate-path
    access (hot files). A symbol the C ABI still needs (`main`, a

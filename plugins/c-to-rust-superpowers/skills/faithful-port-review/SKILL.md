@@ -162,7 +162,9 @@ expected state, not a dropped unit. A Rust expansion of a header macro
 
 **Program plank:** the work list is every function defined in the program's
 `.c` files, entered from `main`, every constructor, every signal handler and
-every callback the program registers (event loop, socket, timer).
+every callback the program registers (event loop, socket, timer). For a plugin,
+enter from the init function its plugin symbol points to, and from every
+callback it hands the host.
 
 ## Checklist
 
@@ -260,7 +262,8 @@ Apply this lens when the port is a **program plank**: a C executable replaced
 by Rust one unit at a time (see `c-to-rust-port`'s
 `references/program-planks.md`). The gate's dispatch says whether it is one,
 and lists the program's contract. A package can carry both planks; a unit of
-the program gets this lens, not the Library lens.
+the program gets this lens, not the Library lens. A plugin that a program loads
+with `dlopen` gets this lens too, with *Plugins and their host* below.
 
 **The counterpart is the pure-C build of the same program, run live.** "Ship"
 means the release gates (`DT_NEEDED`, defined `.dynsym`, stripped size within
@@ -334,6 +337,40 @@ UB-ladder and ledger checks (5-8) apply here unchanged.
     builds is compared byte for byte, C vs Rust, by a unit differential that
     dumps the instructions; the dispatch carries its result. Missing
     differential: IMPORTANT. Any differing instruction: CRITICAL.
+
+### Plugins and their host
+
+When the unit belongs to a plugin, or to a program that loads plugins
+(`program-planks.md` *Plugins and their host*; the dispatch says so), the
+counterpart is also the **C build of the other side**: a C host for a Rust
+plugin, C plugins for a Rust host. Also check:
+
+1. **Header types.** The plugin headers equal the pin byte for byte. Every type
+   they reach is the generated one, with its size and offset checks compiled in
+   for each supported architecture. A changed header or a wrong layout is
+   CRITICAL; a retyped copy without asserts, or an architecture with no checks,
+   is IMPORTANT. A second generated copy of a type `common` owns is IMPORTANT.
+2. **Plugin symbol.** `#[no_mangle] pub static mut` of the generated type, with
+   the C's name and initial value. An immutable `static` that the host writes to
+   is CRITICAL (it lands in read-only memory).
+3. **Host table and callbacks.** Each function the host hands out has the
+   header's signature and `extern "C"`, each data pointer points at the live
+   variable (not a copy), and each callback receives the live C struct at the
+   same point and in the same order as in the C. A mismatch is CRITICAL.
+4. **Loading.** Directory, file filter, order, `dlopen` flags, symbol name and
+   the handling of a failed load match the C. An unledgered difference is
+   CRITICAL.
+5. **Link.** Target type as in the C (CMake `MODULE`), a version script that
+   exports only the plugin symbol, `_init` and `_fini`. `--exclude-libs,ALL`
+   on a plugin is CRITICAL: it hides the plugin symbol.
+6. **Proof in the dispatch.** Library-mode release gates for each `.so`,
+   including the plugin symbol's type and `st_size`; load tests both ways with
+   `LD_BIND_NOW=1` that assert each plugin initialised; the C test plugin's
+   output equal in both hosts. A missing one is IMPORTANT. Read the test
+   plugin: a table entry it never calls, or a callback it never registers, is
+   IMPORTANT. An import list that differs from C's is not a finding.
+7. **Notes.** One shared set of notes files is correct here. A `DIVERGENCES.md`
+   entry that does not name its output is IMPORTANT.
 
 ## Tolerating correct-by-construction oxidation
 
@@ -435,6 +472,11 @@ upgrade kind and carries the hot list. The oxidation lens also checks:
 7. **Special targets.** Untestable-arch asm stays in the C shim (`asm!`,
    `global_asm!` = IMPORTANT). A typed BPF builder ships only with the byte
    differential equal; any differing instruction is CRITICAL.
+8. **Plugin boundary.** A type in the plugin headers that no longer has the
+   generated C layout, a live object replaced by a Rust one with a C copy made
+   for plugins, or a plugin symbol, host-table function or callback that lost
+   `extern "C"` is CRITICAL. The two host/plugin mixes still run: a dispatch
+   without them is IMPORTANT, even after the knob shrank to none/all.
 
 ## Sweep mode (whole-codebase audit, e.g. a 100%-faithful port like Zarn)
 
@@ -578,6 +620,7 @@ METHOD GAPS  (method debt. port faithful now. cost later. NOT divergence)
 - You decided a lens "doesn't apply to this domain" — all six lenses apply to every port; only the *instance* changes. Find the instance, don't drop the lens.
 - On a **library plank**, you graded function bodies but never paired each header declaration with its `#[no_mangle]` symbol, checked the exports and layouts, or grepped the ported files for `Box`/`Vec`/`String`/`alloc::`.
 - On a **program plank**, you graded function bodies but never traced the contract: the format strings, the option string, every exit path, the constructors and the signal handlers.
+- On a **plugin or its host**, you reviewed one side without opening the plugin headers and the C of the other side.
 
 ## Rationalization table
 

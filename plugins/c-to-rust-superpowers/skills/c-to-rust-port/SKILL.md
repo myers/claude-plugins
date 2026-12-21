@@ -164,8 +164,9 @@ diff-stability tags, and the reporting recipe — is in
   files, sockets, signals, logs, environment and fds across `exec`, generated
   binary artefacts) met by calling the same C, the mixed executable link and
   `main`, several artefacts from one package, asm shims, constructors, signal
-  handlers, PID 1, release gates, the program-contract diff on resync, and
-  Phase 2 for a program plank.
+  handlers, PID 1, release gates, plugins a program loads with `dlopen` and the
+  program that hosts them, the program-contract diff on resync, and Phase 2 for
+  a program plank.
 
 ## Execution & review
 
