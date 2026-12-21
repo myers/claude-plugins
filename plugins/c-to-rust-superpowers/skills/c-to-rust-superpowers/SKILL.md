@@ -195,6 +195,9 @@ gate**.
   from the installed `installPath` instead, and tell the user to restart Claude Code.
   A harness with no `installed_plugins.json` skips the check and passes the paths
   of the copy it loaded.
+- **A path the dispatch names wins.** If the brief gives the skill files by path,
+  read them there and pass those paths on. The version check then does not apply:
+  neither the installed copy nor a copy the harness loaded by name replaces them.
 - **The diff travels as a diff-only file** (`{DIFF_FILE}`), not as SDD's review
   package: that package's `git log --oneline` hands the reviewer the porter's commit
   subjects. Fill `{WIRING}` with the unchanged files the unit relies on (shim, export

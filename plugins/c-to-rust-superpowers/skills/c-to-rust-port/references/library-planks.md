@@ -319,7 +319,8 @@ Rust has no `alloca` or VLA, and the `no_std` default has no heap.
 
 ### The exceptions ledger
 
-Each Rust crate has one ledger, `DIVERGENCES.md` at the crate root. Its header
+Each Rust crate has one ledger, `DIVERGENCES.md` at the crate root (a program and
+its plugins share one: `program-planks.md` *Plugins and their host*). Its header
 names the C files it covers and the pinned reference SHA. It records every
 deliberate difference between the Rust and the C, so a resync knows what to
 re-check.

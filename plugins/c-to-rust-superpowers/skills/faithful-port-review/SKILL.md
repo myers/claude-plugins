@@ -364,9 +364,12 @@ plugin, C plugins for a Rust host. Also check:
    exports only the plugin symbol, `_init` and `_fini`. `--exclude-libs,ALL`
    on a plugin is CRITICAL: it hides the plugin symbol.
 6. **Proof in the dispatch.** Library-mode release gates for each `.so`,
-   including the plugin symbol's type and `st_size`; load tests both ways with
-   `LD_BIND_NOW=1` that assert each plugin initialised; the C test plugin's
-   output equal in both hosts. A missing one is IMPORTANT. Read the test
+   including the plugin symbol's type and `st_size`; bind-now load tests both
+   ways that assert each plugin initialised; the C test plugin's output equal
+   in both hosts. A missing one is IMPORTANT. So is a load test that cannot
+   fail: no refused plugin with a missing function in the same run, or a musl
+   run that relies on `LD_BIND_NOW` (musl ignores it) in place of plugins
+   linked `-z now` and checked for the `NOW` flag. Read the test
    plugin: a table entry it never calls, or a callback it never registers, is
    IMPORTANT. An import list that differs from C's is not a finding.
 7. **Notes.** One shared set of notes files is correct here. A `DIVERGENCES.md`

@@ -111,7 +111,8 @@ declaration; a variadic the program *defines* stays C in a shim (catalog §24).
    - `none`: the Rust plumbing links an empty staticlib and drops no `.c`;
    - a unit list: those units in Rust.
    Each plank's knob toggles alone, so CI can pair a C library with a Rust
-   program and the reverse.
+   program and the reverse. A host and its plugins share one knob
+   (*Plugins and their host*).
 3. **Identity check:** the `none` build passes every release gate and the
    oracle. Done when `none` is green and committed.
 
@@ -370,6 +371,12 @@ other's functions without casts; procd's crates had to be reworked for this in
 Phase 2. Bindings for a library only one plugin links may stay in that plugin's
 crate, with the types `common` already has blocklisted there and imported.
 
+### One build switch
+
+A host and its plugins share one knob (*Build plumbing*, step 2): its unit list
+names `.c` files of any of them, and `none` links the empty staticlib into every
+one. The C/Rust host and plugin mixes don't come from the knob (*Proof*, item 2).
+
 ### Linking a plugin
 
 One `staticlib` per plugin. The C toolchain links it, and the build system's
@@ -400,14 +407,23 @@ for `SHARED_LIBRARY` must accept `MODULE_LIBRARY` too.
    pure-C build: exported symbols equal C's, with the type, binding and
    `st_size` of the plugin symbol; SONAME and `DT_NEEDED` equal C's; stripped
    size within budget. The host keeps the executable gates (*Release gates*).
-2. **Load tests both ways, with `LD_BIND_NOW=1`:** C host with the Rust plugins,
-   Rust host with the C plugins. They replace the import-list gate that a
-   preloaded object gets (*Crate layout*): a plugin's imports may differ from
-   C's, but each must resolve. Bind-now is what makes that visible. A host that
-   opens with `RTLD_LAZY` loads a C plugin with a missing function and fails
-   only at the first call. Assert that each plugin initialised (its objects or
-   commands are there), because a host may log a failed load and carry on.
-   Make the two mixes by combining files from the pure-C and the Rust build.
+2. **Bind-now load tests, both ways:** C host with the Rust plugins, Rust host
+   with the C plugins. They replace the import-list gate that a preloaded
+   object gets (*Crate layout*): a plugin's imports may differ from C's, but
+   each must resolve. Binding every symbol at load makes that visible: a host
+   that opens with `RTLD_LAZY` can load a plugin with a missing function and
+   fail only at the first call. How to force it depends on the libc:
+   - **glibc:** run the host with `LD_BIND_NOW=1`.
+   - **musl ignores `LD_BIND_NOW`** (measured on 1.2.5). Link the plugins under
+     test with `-Wl,-z,now`, in the C and the Rust build alike, and have the
+     test check each one for the `NOW` flag with `readelf -d`. A toolchain that
+     builds with full RELRO already passes it.
+   - **Prove the test can fail,** in the same run and on the same libc: a plugin
+     with one missing function, linked like the others, must be refused.
+
+   Assert that each plugin initialised (its objects or commands are there),
+   because a host may log a failed load and carry on. Make the two mixes by
+   combining files from the pure-C and the Rust build.
 3. **A small C test plugin,** compiled against the shipped headers and loaded
    into both hosts with equal output. It calls every function in the host's
    table, reads every data pointer in it, registers every callback, and reads
@@ -419,11 +435,12 @@ for `SHARED_LIBRARY` must accept `MODULE_LIBRARY` too.
 ### One set of notes
 
 A host and its plugins share one `PORTING.md`, `DIVERGENCES.md`, `ported-units`,
-`oracle/` and `smoke/`, at the workspace root. This replaces the one set per
-artefact of *Crate layout*. Each `DIVERGENCES.md` entry gains a line naming the
-output it applies to (`- Output: file.so`), and `D<n>` ids run across all of
-them. Where a rule in this file says a member's `PORTING.md`, use the shared one
-and name the output.
+`oracle/` and `smoke/`, at the workspace root. This replaces two rules: the one
+set per artefact of *Crate layout*, and the one `DIVERGENCES.md` per crate root
+of `library-planks.md` *The exceptions ledger*. Each `DIVERGENCES.md` entry
+gains a line naming the output it applies to (`- Output: file.so`), and `D<n>`
+ids run across all of them. Where a rule in this file says a member's
+`PORTING.md`, use the shared one and name the output.
 
 ### Resync
 
