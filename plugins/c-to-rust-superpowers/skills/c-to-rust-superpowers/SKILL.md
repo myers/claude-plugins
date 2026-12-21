@@ -210,10 +210,17 @@ gate**.
   builds one). For a plugin or a program that loads plugins, add the plugin
   inputs the template's `{PROGRAM_PLANK}` entry lists. Fill `{C_BUG_RULE}` with
   the port's rule, `mirror` or `fix`, from its `PORTING.md` or the project's agent
-  instructions (`library-planks.md` *The C-bug rule*). For a Phase 2 item on a
-  program plank, add `Phase 2`, the item's upgrade kind, whether the member runs as PID 1, and the hot list
-  from the member's `PORTING.md` (each hot file with its count, pin and
-  date; `none` if no file is hot).
+  instructions (`library-planks.md` *The C-bug rule*); under `fix`, add the path
+  of the kept-C-bugs list and of the consumers' source. For a Phase 2 item on a
+  program plank, add `Phase 2`, the item's upgrade kind, whether the member runs
+  as PID 1, and the hot list from the member's `PORTING.md` (each hot file with
+  its count, pin and date; `none` if no file is hot).
+- **An `ESCALATE` finding goes to the project's owner.** It is a C-bug fix that
+  breaks a real consumer. Neither the controller nor the implementer settles it,
+  and the item does not merge with that fix until the owner has ruled.
+- **`C BUGS STILL MIRRORED`** in the report (rule `fix`) is work: fix each bug, or
+  list it as kept with its reason, before the item merges. In Phase 2, file it as
+  an item of its own.
 - **Ported-units-only:** the gate runs **only on tasks whose diff touches ported units**
   (has C-reference anchors). Pure infra / test-harness / tooling tasks skip it.
 

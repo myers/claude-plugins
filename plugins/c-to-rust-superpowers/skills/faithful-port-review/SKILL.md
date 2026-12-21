@@ -171,8 +171,8 @@ callback it hands the host.
 Walk the C reference's call graph as above, mapping each C function to its
 ported counterpart (the diff / module tells you which C entry points are in
 scope), and **examine every item** — you re-derive each behavior from the
-reference independently. You **report only the divergences** (see Output
-format); you do *not* write down the ones you found faithful. Checking is
+reference independently. You **report only the divergences** (and, under the C-bug rule `fix`, the C bugs
+still mirrored; see Output format); you do *not* write down the ones you found faithful. Checking is
 mandatory; listing the faithful ones is not — "report only divergences" must
 never decay into "skim for obvious bugs."
 
@@ -191,11 +191,12 @@ never decay into "skim for obvious bugs."
 
 The dispatch's `{C_BUG_RULE}` says what the port does with a bug in the C
 (`c-to-rust-port`'s `references/library-planks.md` *The C-bug rule*). `mirror`,
-or no rule given: grade every check as written.
+or no rule given: grade every check as written. `fix`: the port must fix the C's
+bugs, so check both the fixes it made and the bugs it left.
 
 Under `fix`, a difference from the C is **not a finding** when all of these
-hold, whatever severity any check gives it (a changed handler, an added
-guard, another exit path, a flaw fixed in Phase 2):
+hold, whatever severity any check gives it (a changed handler, an added guard,
+another exit path, a flaw fixed in Phase 2):
 
 1. A `DIVERGENCES.md` entry names the C line and this difference.
 2. Its claim is true: open the C and confirm the bug, and that an input reaches
@@ -205,9 +206,26 @@ guard, another exit path, a flaw fixed in Phase 2):
    behaviour from the fixed one. No such test is IMPORTANT.
 4. The code changes only what the entry says. Any further difference is a
    finding of its own.
+5. No real consumer relies on the C behaviour. Look for one: the callers and
+   clients in the source the dispatch names, and the kept C bugs listed in
+   `PORTING.md`. What you could not search goes under NOT REACHED.
 
-A fix with no entry keeps the severity its check gives it. A C bug the port still
-mirrors is not a finding.
+A fix with no entry keeps the severity its check gives it.
+
+**A fix that breaks a real consumer never passes.** When condition 5 fails, the
+fix is CRITICAL, marked `ESCALATE`, with the consumer and what breaks for it, and
+the verdict is No. A true entry and a good test do not clear it. Only a ruling by
+the project's owner, recorded in the entry's `Why` line, does.
+
+**Report every C bug the Rust still has.** You read the C independently, so you
+may be the first to see one. A bug is C behaviour that gives a wrong result, a
+crash, a leak, a hang or an access bypass, with an input that reaches it. It is
+not a divergence: it goes under its own heading, `C BUGS STILL MIRRORED`, unless
+`PORTING.md` lists it as kept because of a named consumer or a project ruling, or
+it is UB with an entry under the UB ladder that no outside input (a peer, a
+file, a device) reaches. While one is open, the verdict
+is at most `with fixes`. On a Phase 2 item, report it without holding the
+verdict: its fix is an item of its own.
 
 ## Library lens (library planks)
 
@@ -270,7 +288,8 @@ finding. Run every check below in addition to the checklist:
    Rust's check traps; a bound Rust cannot know → C's behaviour kept
    identical inside `unsafe`. **Any invented guard is a finding** (IMPORTANT):
    it returns a value the C never defines, so it is a new API. A guard upstream
-   added is not invented; under the C-bug rule `fix`, neither is a ledgered one.
+   added is not invented; under the C-bug rule `fix`, neither is one that
+   meets *The C-bug rule*'s five conditions.
 8. **Exceptions ledger.** The unit's new or changed `DIVERGENCES.md` entries
    are part of the diff. Re-derive each C-behaviour and Evidence claim from the
    C yourself; a false claim is IMPORTANT, since no test can catch wrong prose.
@@ -330,8 +349,9 @@ UB-ladder and ledger checks (5-8) apply here unchanged.
    the `fork`, or after `vfork`), the Rust mirrors it call for call and the
    ledger has an entry naming the C line. A mirrored handler or child without
    that entry is IMPORTANT; one "fixed" to be async-signal-safe (calls
-   dropped, moved to a self-pipe) is a divergence, CRITICAL, in Phase 2 too,
-   unless it is a ledgered fix under the C-bug rule `fix`.
+   dropped, moved to a self-pipe) is a divergence, CRITICAL, in Phase 2 too.
+   Under the C-bug rule `fix`, grade both by *The C-bug rule* instead: the fix
+   is expected, and an unsafe handler left as it is needs its listing as kept.
    A `fork` child of a single-threaded parent is ordinary code: no entry.
 6. **Seams and globals.** Cross-unit calls go through the `extern "C"` symbol,
    Rust to Rust included. A global the unit's `.c` defined is
@@ -490,8 +510,8 @@ upgrade kind and carries the hot list. The oxidation lens also checks:
    swap is not also a finding under Program check 1 or 2.
 6. **Contract frozen.** A flaw is C behaviour observable through a contract
    item; a mirrored flaw "fixed" by the item is a divergence,
-   CRITICAL: only a Resync fixes those, or, under the C-bug rule `fix`, a
-   ledgered fix in an item of its own. A self-pipe in place of a mirrored
+   CRITICAL: only a Resync fixes those. Under the C-bug rule `fix`, a flaw is
+   fixed in an item of its own, graded by *The C-bug rule*. A self-pipe in place of a mirrored
    handler is such a fix (new fds, moved work). A by-product is a change of
    the idiom that no contract item can observe (an error-path memory leak
    RAII now ends, so memcheck's leak count falls): each has its own DIVERGENCES entry; a missing one is
@@ -582,7 +602,8 @@ method gap found"), exactly as a faithful module yields no divergence.
 
 Write the report like a caveman: short fragments, drop articles/filler, no
 preamble, no praise, no hedging. **No "verified faithful" list** — report ONLY
-divergences (and the coverage log). If a file has no divergence, say "no
+divergences (plus the coverage log and, under the C-bug rule `fix`, the C bugs
+still mirrored). If a file has no divergence, say "no
 divergence found" — do not pad with what you checked.
 
 You STILL re-derive and check every behavior against the reference. You just do
@@ -610,6 +631,9 @@ IMPORTANT  (probably behavior. author confirm)
 
 MAYBE CbC / justified  (look like divergence. behavior same. NOT bug)
 - `file:line` vs `ref.c:fn:line`. why same bytes. (ask as question, not Critical)
+
+C BUGS STILL MIRRORED  (C-bug rule `fix` only. C wrong, Rust same wrong, not listed as kept)
+- `ref.c:fn:line`, Rust `file:line`. what C do wrong. input that reach it.
 
 VERDICT
 ship/merge? [No | with fixes | Yes]. why short.   (ship = silicon / prod / interop; library or program plank = release gates + oracle)
@@ -647,6 +671,7 @@ METHOD GAPS  (method debt. port faithful now. cost later. NOT divergence)
 - You decided a lens "doesn't apply to this domain" — all six lenses apply to every port; only the *instance* changes. Find the instance, don't drop the lens.
 - On a **library plank**, you graded function bodies but never paired each header declaration with its `#[no_mangle]` symbol, checked the exports and layouts, or grepped the ported files for `Box`/`Vec`/`String`/`alloc::`.
 - On a **program plank**, you graded function bodies but never traced the contract: the format strings, the option string, every exit path, the constructors and the signal handlers.
+- Under the C-bug rule **`fix`**, you saw a bug in the C, saw the Rust do the same, and said nothing; or you passed a fix because its entry and test are good, without looking for a consumer that relies on the old behaviour.
 - On a **plugin or its host**, you reviewed one side without opening the plugin headers and the C of the other side.
 
 ## Rationalization table
@@ -663,6 +688,6 @@ METHOD GAPS  (method debt. port faithful now. cost later. NOT divergence)
 | "Re-allocating the ring / re-checksumming after the transform is cleaner." | The reference (device pointer, *or the stored checksum*) was captured over the old bytes. Cleaner code, dangling reference. |
 | "I combined three reference functions into one clean routine." | A function with no single `ref.c:fn` counterpart has no oracle (class 4). The reference's layering / `switch (state)` / state-transition callback **is** the behavior — flattening it drops ordering and conditionality the mock can't catch. Port per-function; compose with the same structure. |
 | "The System allocator is malloc, so returning a `Box` to a consumer is fine." | It works today and passes every test, which is why only the source grep catches it. Memory a consumer frees comes from libc `malloc`, called where C calls it. |
-| "The C is UB here, so a bounds check is strictly safer." | A guard returns a value the C never defines: a new API, not a port. Follow the UB ladder; a guard arrives only when upstream adds it, or as a ledgered fix under the C-bug rule `fix`. |
+| "The C is UB here, so a bounds check is strictly safer." | A guard returns a value the C never defines: a new API, not a port. Follow the UB ladder; a guard arrives only when upstream adds it, or as a fix that meets *The C-bug rule* under `fix`. |
 | "Overflow can't happen; the oracle is green." | The oracle builds release. With the cargo defaults, release wraps where dev panics. Check `overflow-checks` and `wrapping_*` before grading. |
 | "It's just internal bookkeeping (`trb_halted=1`), safe to drop." | The one-liner you can't immediately explain is exactly what a "tidy" port drops and exactly the whole bug. Keep every reference step until a *written* reason clears it — a step you don't understand is a step you must keep, not delete. |

@@ -168,14 +168,27 @@ Subagent (general-purpose):
 
     {C_BUG_RULE}
 
-    `mirror`: grade every check as written. `fix`: this port may fix bugs in
+    `mirror`: grade every check as written. `fix`: this port must fix bugs in
     the C. A difference is then NOT a finding, whatever severity a check gives
     it, when (1) a `DIVERGENCES.md` entry names the C line and this difference,
     (2) you opened the C and its claim is true, (3) a test fails without the
-    fix, and you can name the assertion, and (4) the code changes only what the
-    entry says. False claim = IMPORTANT, and grade the difference as unledgered.
-    No such test = IMPORTANT. No entry = the severity the check gives. A C bug
-    still mirrored is not a finding.
+    fix, and you can name the assertion, (4) the code changes only what the
+    entry says, and (5) no real consumer relies on the C behaviour: search the
+    consumers' source named above and the kept list. False claim = IMPORTANT,
+    and grade the difference as unledgered. No such test = IMPORTANT. No entry =
+    the severity the check gives. Consumer source you could not search = NOT
+    REACHED.
+
+    (5) fails = CRITICAL, marked `ESCALATE`, naming the consumer and what
+    breaks; verdict No. A true entry and a good test do not clear it; only the
+    project owner's ruling in the entry's `Why` line does.
+
+    Under `fix`, also report every C bug the Rust still has (wrong result,
+    crash, leak, hang or access bypass, with an input that reaches it) under
+    `C BUGS STILL MIRRORED`, unless the kept list names it with a consumer or a
+    project ruling, or it is UB with a ledger entry that no outside input (a
+    peer, a file, a device) reaches. One open = verdict at most `with fixes`
+    (Phase 2 item: report it, verdict not held).
 
     ## Library plank
 
@@ -208,7 +221,7 @@ Subagent (general-purpose):
       `Cargo.toml` before grading an overflow finding.
     - **UB in the C:** compiler-defined UB → defined op; Rust has the bound →
       trap; can't know → identical in `unsafe`. Any invented guard = IMPORTANT
-      (C-bug rule `fix`: unless ledgered).
+      (C-bug rule `fix`: unless it meets that rule's five conditions).
     - **Ledger:** new/changed `DIVERGENCES.md` entries are in the diff.
       Re-derive each C-behaviour and Evidence claim; false claim = IMPORTANT.
       Unledgered divergence = finding at its own severity; unledgered `stack`
@@ -238,7 +251,7 @@ Subagent (general-purpose):
       the C handler is itself unsafe, or a post-`fork` child is (parent
       multithreaded at the `fork`, or `vfork`), Rust mirrors it call for
       call with a ledger entry naming the C line (missing entry = IMPORTANT;
-      "fixed" handler = CRITICAL, unless ledgered under C-bug rule `fix`).
+      "fixed" handler = CRITICAL; C-bug rule `fix`: grade both by that rule).
       Single-threaded parent's `fork` child = ordinary code, no entry.
     - **Asm shims:** top-level `__asm__` stays in the C shim; Rust `extern`s
       the labels. Asm re-typed into Rust = IMPORTANT.
@@ -314,7 +327,8 @@ Subagent (general-purpose):
     needs a DIVERGENCES entry (missing = IMPORTANT; in PID 1 = CRITICAL;
     ledgered outside PID 1, its abort is not an exit-path or C-call finding); a
     mirrored C flaw "fixed", a self-pipe handler included = CRITICAL
-    (unless ledgered under C-bug rule `fix`); each idiom by-product (not observable through the contract) has a
+    (C-bug rule `fix`: grade by that rule, and the fix is its own item);
+    each idiom by-product (not observable through the contract) has a
     DIVERGENCES entry (missing = IMPORTANT); asm stays in the C shim
     (asm in Rust = IMPORTANT); typed BPF only with equal bytes (differing =
     CRITICAL); plugin-header types keep the generated C layout, and the plugin
@@ -347,7 +361,8 @@ Subagent (general-purpose):
 
     Report in the skill's caveman / divergences-only format: short fragments,
     drop articles and filler, no preamble, no praise, no hedging. **Report ONLY
-    divergences** (and the coverage log) — no "verified faithful" list. You STILL
+    divergences** (plus the coverage log and, under the C-bug rule `fix`, the C
+    bugs still mirrored) — no "verified faithful" list. You STILL
     re-derive and check every behavior; you just do not write the faithful ones
     down (checking mandatory, listing not). If a file has no divergence, say
     "no divergence found" — do not pad with what you checked. **Caveman the prose,
@@ -365,6 +380,9 @@ Subagent (general-purpose):
 
     MAYBE CbC / justified  (look like divergence. behavior same. NOT bug)
     - `file:line` vs `ref.c:fn:line`. why same bytes. (ask as question, not Critical)
+
+    C BUGS STILL MIRRORED  (C-bug rule `fix` only. C wrong, Rust same wrong, not listed as kept)
+    - `ref.c:fn:line`, Rust `file:line`. what C do wrong. input that reach it.
 
     VERDICT
     ship/merge? [No | with fixes | Yes]. why short.   (ship = silicon / prod / interop; library or program plank = release gates + oracle)
@@ -408,6 +426,9 @@ Subagent (general-purpose):
     - On a program plank, you graded function bodies only: no format-string,
       option-string or exit-path trace, no constructor or signal-handler check,
       no env/`FD_CLOEXEC` trace across `exec`.
+    - Under the C-bug rule `fix`, you saw a C bug the Rust still has and said
+      nothing, or passed a fix without looking for a consumer that relies on
+      the old behaviour.
     - On a plugin or its host, you reviewed one side without opening the plugin
       headers and the C of the other side.
     - On a library plank, you graded function bodies only: no header ↔ symbol
@@ -420,9 +441,9 @@ Subagent (general-purpose):
 - `{HEAD_SHA}` — ending commit.
 - `{DIFF_FILE}` — absolute path of a file holding `git diff {BASE_SHA}..{HEAD_SHA}` and nothing else (for a merge-resolution gate, `git show --remerge-diff <merge>`; put each side's new callers of anything the other side changed in `{WIRING}`): no `git log`, no commit subjects. Do not hand over subagent-driven-development's review package; its `git log --oneline` leaks the porter's prose. A file, not inline, so the diff stays out of the controller's context.
 - `{WIRING}` — pre-existing files the unit relies on but the diff does not change (C shim, `exports.map`, build-system lines, bindgen invocation, `Cargo.toml` profiles): path plus the relevant lines, or `none`.
-- `{C_BUG_RULE}` — `mirror` or `fix`: what the port does with a bug in the C, from its `PORTING.md` or the project's agent instructions; `mirror` if neither says. Give the word only, no account of any fix: the reviewer reads the ledger in the diff.
+- `{C_BUG_RULE}` — `mirror` or `fix`: what the port does with a bug in the C, from its `PORTING.md` or the project's agent instructions; `mirror` if neither says. Under `fix`, also: the path of the list of kept C bugs in `PORTING.md` (or `none`), and the paths of the source of the consumers in reach (callers, clients, scripts). Paths only, no account of any fix: the reviewer reads the ledger in the diff.
 - `{LIBRARY_PLANK}` — `no` unless the target is a library C consumers link. If it is: the headers whose inlines and macros stay C (from the plan), and this unit's release-gate output against the pure-C build (exports and versions, SONAME and `DT_NEEDED`, stripped size ratio, oracle result).
 - `{PROGRAM_PLANK}` — `no` unless the target builds an executable or a plugin that a program loads with `dlopen`. If it does: the program's contract list (from the plan), its constructors and their order rule, the environment and fds it passes across `exec`, and this unit's release-gate output against the pure-C build (`DT_NEEDED`, defined `.dynsym`, stripped size ratio, oracle result including exec'd children's env and fd table, and the generated-artefact byte differential if the unit builds one). For a plugin or a program that loads plugins (`program-planks.md` *Plugins and their host*), also: which of the two it is; the plugin headers and the paths of the C on the other side; the result of the header-equals-pin check; the supported architectures; each `.so`'s library-mode gate output, with the plugin symbol's type and `st_size`; the results of both bind-now load tests, with the libc, how bind-now was forced, and the refusal of the plugin with a missing function; and the C test plugin's source path and its output in both hosts. For a Phase 2 item (`program-planks.md` *Phase 2*), also: `Phase 2`, the item's upgrade kind, whether the member runs as PID 1, and the hot list from the member's `PORTING.md` (each hot file with its count, pin and date; `none` if no file is hot).
 - `{C_REFERENCE_MAPPING}` — one line per changed Rust unit (function, `static`/`const`, header-macro expansion): `rust_file.rs:item ↔ ref_path:name`. The controller **harvests this from the `// C: <file>:<name>` anchors in the diff** with the awk in `c-to-rust-port`'s catalog, *Anchor comments and the harvest*. If a unit has no greppable anchor — only **prose** ties it to the reference (a doc-comment "Mirrors FreeBSD `foo()`"), as is typical of a **pre-skill / `remediate` port** — the controller resolves and adds the mapping line from the prose so the gate can still run, **but must also (1) report it as `MISSING ANCHOR` in the sweep's `METHOD GAPS` block and (2) back-fill the real `// C:` anchor into the code** — a hand-resolved anchor is method debt, not a free pass (see `c-to-rust-superpowers` D3). Any unit whose reference cannot be located at all is listed so the reviewer logs it under NOT REACHED.
 
-**Reviewer returns:** DIVERGENCES (CRITICAL / IMPORTANT / MAYBE-CbC), VERDICT, NOT-REACHED — caveman voice, divergences only.
+**Reviewer returns:** DIVERGENCES (CRITICAL / IMPORTANT / MAYBE-CbC), C BUGS STILL MIRRORED (rule `fix`), VERDICT, NOT-REACHED — caveman voice, divergences only.
