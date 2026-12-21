@@ -187,6 +187,28 @@ never decay into "skim for obvious bugs."
 9. **Gate ledger (class 6)** — for each reference function in scope, list every condition (`if`, `ASSERT`/`VERIFY`, early return, `goto out`, each conjunct) and map each one to its Rust counterpart or a cited divergence. The ledger is complete when every C condition maps to a Rust condition that admits exactly the same states, and every Rust condition in the function maps back to a C condition or a cited divergence. An unmapped or unequal condition is a finding. The ledger is working material: report only its findings.
 10. **Fixture reachability** — the tests in the diff are code under review too. Every state a test builds must be one the reference's own API can reach. A test that drives a thread's job by hand (calls the sync routine, sets the syncing txg) stops the real thread first. A test that waits on a fixed delay waits on the mechanism instead. A fixture in an unreachable state passes against the port and breaks the day the real subsystem lands.
 
+## The C-bug rule
+
+The dispatch's `{C_BUG_RULE}` says what the port does with a bug in the C
+(`c-to-rust-port`'s `references/library-planks.md` *The C-bug rule*). `mirror`,
+or no rule given: grade every check as written.
+
+Under `fix`, a difference from the C is **not a finding** when all of these
+hold, whatever severity any check gives it (a changed handler, an added
+guard, another exit path, a flaw fixed in Phase 2):
+
+1. A `DIVERGENCES.md` entry names the C line and this difference.
+2. Its claim is true: open the C and confirm the bug, and that an input reaches
+   it. A false claim is IMPORTANT, and the difference is then graded as if it
+   had no entry.
+3. A test fails without the fix. Read it and name the assertion that tells the C
+   behaviour from the fixed one. No such test is IMPORTANT.
+4. The code changes only what the entry says. Any further difference is a
+   finding of its own.
+
+A fix with no entry keeps the severity its check gives it. A C bug the port still
+mirrors is not a finding.
+
 ## Library lens (library planks)
 
 Apply this lens when the port is a **library plank**: a C shared library
@@ -248,7 +270,7 @@ finding. Run every check below in addition to the checklist:
    Rust's check traps; a bound Rust cannot know → C's behaviour kept
    identical inside `unsafe`. **Any invented guard is a finding** (IMPORTANT):
    it returns a value the C never defines, so it is a new API. A guard upstream
-   added is not invented.
+   added is not invented; under the C-bug rule `fix`, neither is a ledgered one.
 8. **Exceptions ledger.** The unit's new or changed `DIVERGENCES.md` entries
    are part of the diff. Re-derive each C-behaviour and Evidence claim from the
    C yourself; a false claim is IMPORTANT, since no test can catch wrong prose.
@@ -308,7 +330,8 @@ UB-ladder and ledger checks (5-8) apply here unchanged.
    the `fork`, or after `vfork`), the Rust mirrors it call for call and the
    ledger has an entry naming the C line. A mirrored handler or child without
    that entry is IMPORTANT; one "fixed" to be async-signal-safe (calls
-   dropped, moved to a self-pipe) is a divergence, CRITICAL, in Phase 2 too.
+   dropped, moved to a self-pipe) is a divergence, CRITICAL, in Phase 2 too,
+   unless it is a ledgered fix under the C-bug rule `fix`.
    A `fork` child of a single-threaded parent is ordinary code: no entry.
 6. **Seams and globals.** Cross-unit calls go through the `extern "C"` symbol,
    Rust to Rust included. A global the unit's `.c` defined is
@@ -467,7 +490,8 @@ upgrade kind and carries the hot list. The oxidation lens also checks:
    swap is not also a finding under Program check 1 or 2.
 6. **Contract frozen.** A flaw is C behaviour observable through a contract
    item; a mirrored flaw "fixed" by the item is a divergence,
-   CRITICAL: only a Resync fixes those. A self-pipe in place of a mirrored
+   CRITICAL: only a Resync fixes those, or, under the C-bug rule `fix`, a
+   ledgered fix in an item of its own. A self-pipe in place of a mirrored
    handler is such a fix (new fds, moved work). A by-product is a change of
    the idiom that no contract item can observe (an error-path memory leak
    RAII now ends, so memcheck's leak count falls): each has its own DIVERGENCES entry; a missing one is
@@ -639,6 +663,6 @@ METHOD GAPS  (method debt. port faithful now. cost later. NOT divergence)
 | "Re-allocating the ring / re-checksumming after the transform is cleaner." | The reference (device pointer, *or the stored checksum*) was captured over the old bytes. Cleaner code, dangling reference. |
 | "I combined three reference functions into one clean routine." | A function with no single `ref.c:fn` counterpart has no oracle (class 4). The reference's layering / `switch (state)` / state-transition callback **is** the behavior — flattening it drops ordering and conditionality the mock can't catch. Port per-function; compose with the same structure. |
 | "The System allocator is malloc, so returning a `Box` to a consumer is fine." | It works today and passes every test, which is why only the source grep catches it. Memory a consumer frees comes from libc `malloc`, called where C calls it. |
-| "The C is UB here, so a bounds check is strictly safer." | A guard returns a value the C never defines: a new API, not a port. Follow the UB ladder; a guard arrives only when upstream adds it. |
+| "The C is UB here, so a bounds check is strictly safer." | A guard returns a value the C never defines: a new API, not a port. Follow the UB ladder; a guard arrives only when upstream adds it, or as a ledgered fix under the C-bug rule `fix`. |
 | "Overflow can't happen; the oracle is green." | The oracle builds release. With the cargo defaults, release wraps where dev panics. Check `overflow-checks` and `wrapping_*` before grading. |
 | "It's just internal bookkeeping (`trb_halted=1`), safe to drop." | The one-liner you can't immediately explain is exactly what a "tidy" port drops and exactly the whole bug. Keep every reference step until a *written* reason clears it — a step you don't understand is a step you must keep, not delete. |

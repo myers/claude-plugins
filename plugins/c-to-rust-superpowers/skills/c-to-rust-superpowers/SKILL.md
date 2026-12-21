@@ -208,8 +208,10 @@ gate**.
   release-gate output (the oracle result with exec'd children's environment
   and fd table, and the generated-artefact byte differential if the unit
   builds one). For a plugin or a program that loads plugins, add the plugin
-  inputs the template's `{PROGRAM_PLANK}` entry lists. For a Phase 2 item on a program plank, add `Phase 2`, the
-  item's upgrade kind, whether the member runs as PID 1, and the hot list
+  inputs the template's `{PROGRAM_PLANK}` entry lists. Fill `{C_BUG_RULE}` with
+  the port's rule, `mirror` or `fix`, from its `PORTING.md` or the project's agent
+  instructions (`library-planks.md` *The C-bug rule*). For a Phase 2 item on a
+  program plank, add `Phase 2`, the item's upgrade kind, whether the member runs as PID 1, and the hot list
   from the member's `PORTING.md` (each hot file with its count, pin and
   date; `none` if no file is hot).
 - **Ported-units-only:** the gate runs **only on tasks whose diff touches ported units**

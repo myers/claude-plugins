@@ -290,7 +290,31 @@ first step that fits:
 **Never invent a guard.** A guard returns a value the C never defines, so it is
 a new API, not a port. A guard arrives only when upstream adds it, and a resync
 absorbs it (libubox: upstream 4811166 guards `blobmsg_parse`, so the Rust has
-that guard; `blobmsg_parse_array` has none, so the Rust has none).
+that guard; `blobmsg_parse_array` has none, so the Rust has none). Under the
+C-bug rule `fix` (next), a ledgered fix may add one.
+
+### The C-bug rule
+
+Each port follows one rule for a bug in the C, set by the project and stated in
+its `PORTING.md` and its plan:
+
+- **`mirror`** (the default): the Rust keeps the C's bug, and only a resync that
+  brings upstream's fix removes it. The plank files are written for this rule.
+- **`fix`**: the Rust may fix the bug. Each fix has
+  1. a `DIVERGENCES.md` entry of class `c-bug-fix` that names the C line, what
+     the C does wrong, how that is reached, and what the Rust does instead;
+  2. a test that fails without the fix. Where the oracle covers the case, it
+     expects that one difference, tied to the entry's id, and it must show up in
+     the Rust and not in the C;
+  3. its own commit, after the faithful copy of the code it changes, so a
+     deliberate change can be told from a porting mistake. In Phase 2 a fix is
+     never folded into an upgrade.
+
+Under `fix`, a fix with its entry and test overrides every rule in the plank
+files that says to mirror, including the signal-handler, `fork`-child, guard and
+Phase 2 flaw rules. Everything else still matches the C: a C bug left in place
+is mirrored exactly, and a difference with no entry is a port bug. A behaviour
+that a real caller relies on is not a bug to fix.
 
 ### Overflow must not depend on the build profile
 
@@ -343,7 +367,7 @@ a removed divergence keeps its id, marked `Resolved` with the commit.
 
 ```markdown
 ## D4: `alloca` scratch array in `blobmsg_parse`
-- Class: stack            (ub-defined | ub-trap | ub-kept | stack | other)
+- Class: stack            (ub-defined | ub-trap | ub-kept | stack | c-bug-fix | other)
 - Rust: `src/blobmsg.rs`, `blobmsg_parse` (`MaybeUninit<[u16; 4096]>` local).
 - C: `blobmsg.c:blobmsg_parse` (`pslen = alloca(policy_len * sizeof(*pslen))`).
 - C behaviour: what the C does, including what is undefined.

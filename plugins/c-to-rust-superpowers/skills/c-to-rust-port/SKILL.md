@@ -157,8 +157,8 @@ diff-stability tags, and the reporting recipe — is in
   and the divergence-reporting recipe.
 - `references/library-planks.md` — the extra rules when the target is a library
   that C consumers link (a library plank): header contract, mixed `.so` build,
-  oracle, UB and the exceptions ledger. The `c-to-rust-superpowers` entry checks
-  decide when it applies.
+  oracle, UB, the C-bug rule (mirror or fix) and the exceptions ledger. The
+  `c-to-rust-superpowers` entry checks decide when it applies.
 - `references/program-planks.md` — the extra rules when the target is an
   executable (a program plank): the contract (argv, output bytes, exit codes,
   files, sockets, signals, logs, environment and fds across `exec`, generated

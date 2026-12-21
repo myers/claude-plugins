@@ -257,6 +257,9 @@ a missed one is a kernel panic where the C wrapped.
 
 ### Signal handlers and fork children
 
+This section states the C-bug rule `mirror`; under `fix`, a ledgered fix may
+change a mirrored handler or child (`library-planks.md` *The C-bug rule*).
+
 The rule below binds **new** handler code. A faithful port of a C handler that
 is not async-signal-safe (it calls `ulog`, `printf`, or runs a whole shutdown
 path) mirrors the C call for call. So does a post-`fork` child that calls
@@ -537,7 +540,9 @@ against all-Rust.
    that skips bytes, a handler that is not async-signal-safe): it stays
    mirrored, fixed only by a Resync that brings upstream's fix. A self-pipe
    in place of a mirrored handler is such a fix (it adds fds to the table
-   and moves the handler's work), so Phase 2 does not make it. A
+   and moves the handler's work), so Phase 2 does not make it. Under the
+   C-bug rule `fix`, a flaw may be fixed with a ledger entry and a test, in an
+   item of its own (`library-planks.md` *The C-bug rule*). A
    **by-product** is a change an idiom brings with it that no contract item
    can observe (RAII ending an error-path memory leak; the oracle's memcheck
    leak count may fall, never rise): each gets one DIVERGENCES entry, naming
