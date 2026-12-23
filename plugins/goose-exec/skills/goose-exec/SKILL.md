@@ -17,7 +17,7 @@ Claude as the orchestrator/reviewer and hands the actual code-writing to `goose 
 
 | Role | Who | Does |
 |------|-----|------|
-| Plan | Claude | Brainstorm, design, write the task list (e.g. via superpowers / dev-plan) |
+| Plan | Claude | Read the approved plan and task list; use the repository's planning rules if they do not exist yet |
 | Execute | goose | Write/edit code for one task at a time |
 | Review | Claude | Inspect the diff: spec compliance, then code quality |
 | Rework | goose | Fix issues — **in the same goose session** so it keeps context |
