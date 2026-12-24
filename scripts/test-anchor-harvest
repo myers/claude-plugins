@@ -2,7 +2,7 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-catalog=plugins/c-to-rust-superpowers/skills/c-to-rust-port/references/translation-catalog.md
+catalog=plugins/faithful-rust-port/skills/method/references/translation-catalog.md
 program=$(awk '
     /^## Anchor comments and the harvest$/ { section = 1 }
     section && /^awk '\''$/ { program = 1; next }

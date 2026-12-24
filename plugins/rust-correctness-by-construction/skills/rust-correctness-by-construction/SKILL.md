@@ -10,7 +10,7 @@ description: >-
   making invalid states unrepresentable, compile-time deadlock prevention, lock
   ordering, capability/witness tokens, units of measure, verification tools
   (Loom, Kani, MIRI, Flux, Prusti, Creusot). Porting C to Rust or keeping a Rust
-  crate in sync with upstream C: use the c-to-rust-port skill instead.
+  crate in sync with upstream C: use the faithful-rust-port method skill instead.
 ---
 
 # Correctness by Construction in Rust
@@ -50,7 +50,7 @@ at once; each is a deep dive meant to be read when its pattern is the right tool
 - **"I'm porting C to Rust, or maintaining a Rust crate that stays in sync with
   a living upstream C" (which Rust tool a C idiom maps to, the faithful → prove →
   idiomatic workflow, keeping the two diffable across resyncs, reporting
-  divergences)** → this is a different skill. Use **`c-to-rust-port`**, which owns
+  divergences)** → this is a different skill. Use **`faithful-rust-port:method`**, which owns
   the porting workflow and routes back here for each type-level technique.
 
 - **"This value must satisfy a constraint that's expensive or dangerous to
@@ -110,7 +110,7 @@ at once; each is a deep dive meant to be read when its pattern is the right tool
 
 If your starting point is a C codebase — whether a one-time port or a Rust crate
 that tracks a living upstream — the workflow (faithful + safe → prove it →
-idiomatic upgrade, kept diffable across resyncs) lives in the **`c-to-rust-port`**
+idiomatic upgrade, kept diffable across resyncs) lives in the **`faithful-rust-port:method`**
 skill. It owns the C-idiom → Rust-tool catalog and the diff-stability discipline,
 and routes back to *this* skill for the deep detail on each type-level technique.
 
@@ -135,7 +135,7 @@ hard rules, both learned from real regressions:**
    their assertions **byte-identical** — mechanical retyping (`Reg(0x10)` for
    `0x10`) is fine, but the moment you rewrite a test's *expected value*, stop:
    you changed behavior. That is a regression wearing an oxidation costume, not a
-   correctness-by-construction win. (Review companion: the `faithful-port-review`
+   correctness-by-construction win. (Review companion: the `faithful-rust-port:review`
    skill checks exactly this.)
 
 ## Reference docs

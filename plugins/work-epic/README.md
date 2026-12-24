@@ -45,7 +45,7 @@ Pass an object (or a bare `items` array, with no drive settings):
     "preamble": "Text that opens every agent prompt: who dispatched it, the human's authorization, tracker and root.",
     "coderBrief": "/abs/path/to/filled/coder-brief.md",
     "epic": "epic-slug-for-follow-ups",
-    "reviewSkills": ["work-epic:working-an-issue", "c-to-rust-superpowers:faithful-port-review"],
+    "reviewSkills": ["work-epic:working-an-issue", "faithful-rust-port:review"],
     "reviewRead": "the epic's drive ruling and fixture rules",
     "reviewChecks": ["every fixture in an upstream-reachable state"],
     "gates": ["cargo clippy --workspace --all-targets -- -D warnings", "taskset -c {cpus} cargo nextest run -p <touched crates>"],
