@@ -1,5 +1,5 @@
 ---
-name: c-to-rust-port
+name: method
 description: >-
   Use when creating or maintaining a Rust port of a C codebase — especially a
   Rust crate that must stay in sync with upstream C long-term, where you re-sync
@@ -79,7 +79,7 @@ Two rules fall out, and both are Phase-1 faithfulness, not oxidation:
    drops and exactly the whole bug. A reference step survives until a *written*
    reason clears it — not until it looks unnecessary.
 
-(This is the impl-side twin of `faithful-port-review`'s **class 4 — Structure /
+(This is the impl-side twin of `faithful-rust-port:review`'s **class 4 — Structure /
 state-machine collapse**. The reviewer catches the flattened bundle; this
 principle stops you writing it.)
 
@@ -158,7 +158,7 @@ diff-stability tags, and the reporting recipe — is in
 - `references/library-planks.md` — the extra rules when the target is a library
   that C consumers link (a library plank): header contract, mixed `.so` build,
   oracle, UB, the C-bug rule (mirror or fix) and the exceptions ledger. The
-  `c-to-rust-superpowers` entry checks decide when it applies.
+  [`run`](../run/SKILL.md) entry checks decide when it applies.
 - `references/program-planks.md` — the extra rules when the target is an
   executable (a program plank): the contract (argv, output bytes, exit codes,
   files, sockets, signals, logs, environment and fds across `exec`, generated
@@ -170,10 +170,9 @@ diff-stability tags, and the reporting recipe — is in
 
 ## Execution & review
 
-Planning a port uses `superpowers:writing-plans` — and **this method shapes that
-plan** (the phasing, the per-unit C reference, the diff-stability gating all land
-in the plan). The review gate is the **`faithful-port-reviewer`** template in the
-sibling **`faithful-port-review`** skill; it re-derives the C independently and
+Record the phases, per-unit C references, oracle and diff-stability gates in
+the port's spec or work-list. The review gate is the **`faithful-port-reviewer`** template in the
+sibling **[`review`](../review/SKILL.md)** skill; it re-derives the C independently and
 runs per ported unit.
 
 Reconciling correctness-by-construction with faithfulness: **faithful first →

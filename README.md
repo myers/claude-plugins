@@ -11,6 +11,15 @@ A plugin marketplace for Claude Code and Vercel skills.
 /plugin install <name>@myers-plugins
 ```
 
+To migrate `c-to-rust-superpowers` 1.x, refresh the marketplace, install
+`faithful-rust-port@myers-plugins`, then uninstall `c-to-rust-superpowers@myers-plugins`:
+
+```
+/plugin marketplace update myers-plugins
+/plugin install faithful-rust-port@myers-plugins
+/plugin uninstall c-to-rust-superpowers@myers-plugins
+```
+
 ### Vercel Skills
 
 ```
@@ -33,10 +42,10 @@ Install any plugin with `/plugin install <name>@myers-plugins` (Claude Code) or
 | Plugin | Description |
 |--------|-------------|
 | `bg-output-guard` | Blocks output-truncating filter pipes (\| tail, \| grep, \| head, etc.), stderr suppression (2>/dev/null), and nohup on background Bash commands, and warns on other pipes/redirects, so the harness UI keeps the full log and keeps control of the process. Includes a skill explaining background command output. |
-| `c-to-rust-superpowers` | Orchestrate a C-to-Rust port across the superpowers ladder: new ports, remediating an existing port to standard, or resyncing after upstream C changes. Bundles the translation method (faithful then prove then idiomatic) and a fresh-context faithful-port review gate that re-derives the reference independently. Use when planning, porting, sweeping, resyncing, or reviewing a C-to-Rust port. |
 | `cdp-cli` | Chrome DevTools Protocol CLI for inspecting, controlling, and debugging browser pages via CDP. |
 | `code-patterns` | Opinionated code patterns and conventions for Django projects. Loads reference material for writing and reviewing code against established conventions. |
 | `dev-plan` | Interactive planning tool that conducts in-depth interviews to understand requirements before creating detailed implementation plans. |
+| `faithful-rust-port` | Plan and run faithful C-to-Rust ports. Includes the translation method and independent review against the C reference. |
 | `find-block` | Blocks the find command in Bash and suggests using optimized Glob/Grep tools instead. |
 | `fj` | Forgejo CLI for managing issues, PRs, and project boards. Use when working with Forgejo repositories. |
 | `fresh` | Mod adding /fresh <prompt>: clear the conversation, then submit the prompt or /command in place. |

@@ -15,14 +15,14 @@ differs and adds what only a program has.
 
 Apply this file when the answer to the **program-plank check** is yes: *does
 the target build an executable, or a plugin that a program loads with
-`dlopen`?* Every mode of `c-to-rust-superpowers` (`new`,
+`dlopen`?* Every mode of `faithful-rust-port:run` (`new`,
 `remediate`, `resync`) asks it at entry, beside the library-plank check. A
 package can answer yes to both (a library and the daemon that ships with it):
 each target is its own plank, and each follows its own file. For a plugin, and
 for a program that loads plugins, read *Plugins and their host* first.
 
 When it applies, each section below adds to the normal method. The plan names
-which sections it used. The review gate runs `faithful-port-review`'s
+which sections it used. The review gate runs `faithful-rust-port:review`'s
 **Program lens**, which checks these rules.
 
 ## The contract
@@ -467,7 +467,7 @@ rebuild the test plugin, and rerun both mixes.
 
 ## Resync: the program-contract diff
 
-A resync of a program plank (`c-to-rust-superpowers` `resync` mode) adds one
+A resync of a program plank (`faithful-rust-port:run` `resync` mode) adds one
 step to the library resync: diff the **program contract** between the old and
 new pin, and record it in the resync change:
 
@@ -485,7 +485,7 @@ is updated in the same change.
 
 ## Phase 2
 
-`c-to-rust-port`'s Phase 2 (churn-gated idiomatic upgrade) applies. This
+`method`'s Phase 2 (churn-gated idiomatic upgrade) applies. This
 section adds what is specific to a program plank. Phase 2 starts once every
 unit of every executable in the plank is Rust and the faithful gate is green
 against all-Rust.
@@ -563,7 +563,7 @@ against all-Rust.
    earlier, step 3). So a regression bisects to one item.
    Each item passes the full faithful gate against all-Rust (oracle with
    function reach and artefact differentials, release gates, panic lint) and
-   `faithful-port-review`'s *Phase 2 on a program plank* checks. The **panic
+   `faithful-rust-port:review`'s *Phase 2 on a program plank* checks. The **panic
    lint** is the plank's CI check, named in `PORTING.md`, that the Rust has
    no panic site outside the allowed list `PORTING.md` keeps (no `unwrap`,
    `expect`, panicking `a[i]` indexing or plain arithmetic on a C-derived

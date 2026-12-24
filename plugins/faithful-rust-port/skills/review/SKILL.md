@@ -1,5 +1,5 @@
 ---
-name: faithful-port-review
+name: review
 description: Use when reviewing, finishing, or sweeping a faithful port — code translated from a known-good reference implementation (C/Rust driver, filesystem, storage engine, protocol, codec, or algorithm) into another language — before it merges or runs against its real counterpart (device/silicon, disk/on-disk format, peer, or production). Triggers include a port bug that escaped review, a merge resolution between ported branches, "faithful port", "ported from FreeBSD/Linux/OpenZFS", driver or filesystem bring-up, a port whose mock/device-free tests are green but is unproven against the real device/disk/peer, checksum/endianness/wire-format fidelity, sweeping an existing ported codebase for latent reference divergences, or "the diff is the bug".
 ---
 
@@ -38,19 +38,19 @@ green stub-backed suite as "we called the sequence," not "the counterpart would
 accept it," and require a real-counterpart (silicon / disk / peer) check for any
 timing, delivery, or state-dependent change.
 
-This review supplements a normal code review (see superpowers
-`requesting-code-review`); it does not replace it. Run it as the review stage of
+Run this alongside `code-review` or the repo's ordinary spec and standards
+review. Run it as the review stage of
 a faithful-port task, before silicon/merge, and as a standalone **sweep** over an
 existing ported codebase.
 
 ## As a review gate
 
-This skill is the **review rung of `c-to-rust-superpowers`**. Dispatch it via the
+This skill is the **review gate of [`run`](../run/SKILL.md)**. Dispatch it via the
 sibling `faithful-port-reviewer.md` template to a **fresh subagent given only the
 diff + `{C_REFERENCE_MAPPING}`** (plus the unchanged wiring the unit relies on) —
 no porter prose, no commit message — so it must re-derive the C independently.
-The diff travels as a **diff-only file**, never pasted inline and never as
-subagent-driven-development's review package, whose `git log --oneline` carries
+The diff travels as a **diff-only file**, without the ordinary review
+package, whose `git log --oneline` carries
 the porter's commit subjects. Its other entry is `remediate` (**sweep mode**),
 which audits a whole existing port rather than a single diff.
 
@@ -190,7 +190,7 @@ never decay into "skim for obvious bugs."
 ## The C-bug rule
 
 The dispatch's `{C_BUG_RULE}` says what the port does with a bug in the C
-(`c-to-rust-port`'s `references/library-planks.md` *The C-bug rule*). `mirror`,
+(`method`'s `references/library-planks.md` *The C-bug rule*). `mirror`,
 or no rule given: grade every check as written. `fix`: the port must fix the C's
 bugs, so check both the fixes it made and the bugs it left.
 
@@ -231,7 +231,7 @@ verdict: its fix is an item of its own.
 
 Apply this lens when the port is a **library plank**: a C shared library
 replaced by Rust one unit at a time while C consumers keep linking it (see
-`c-to-rust-port`'s `references/library-planks.md`). The gate's dispatch says
+`method`'s `references/library-planks.md`). The gate's dispatch says
 whether it is one.
 
 **The counterpart is the C consumers, compiled against the upstream headers.**
@@ -300,7 +300,7 @@ finding. Run every check below in addition to the checklist:
 ## Program lens (program planks)
 
 Apply this lens when the port is a **program plank**: a C executable replaced
-by Rust one unit at a time (see `c-to-rust-port`'s
+by Rust one unit at a time (see `method`'s
 `references/program-planks.md`). The gate's dispatch says whether it is one,
 and lists the program's contract. A package can carry both planks; a unit of
 the program gets this lens, not the Library lens. A plugin that a program loads
@@ -421,7 +421,7 @@ plugin, C plugins for a Rust host. Also check:
 ## Tolerating correct-by-construction oxidation
 
 The faithful-first/oxidize-second method (the faithful → prove → idiomatic method
-of the `c-to-rust-port` skill) deliberately produces a *second* version that
+of the `method` skill) deliberately produces a *second* version that
 **diverges from the C on purpose** — idiomatic Rust that makes a bug class
 unrepresentable (typestate, newtype invariants, RAII, `Result` instead of errno,
 an iterator instead of an index loop). **Do not flag a correct-by-construction
@@ -557,18 +557,18 @@ gaps**, and report them in a SEPARATE `METHOD GAPS` block, distinct from
   test that only asserts against the port's own named constant is circular and
   counts as missing.
 - **Over-oxidation on a hot file.** A `[D-mod]` or `[D-heavy]` *structural*
-  oxidation (see `c-to-rust-port`'s diff-stability tags — `[D-light]` cosmetic,
+  oxidation (see `method`'s diff-stability tags — `[D-light]` cosmetic,
   `[D-mod]` re-shaped, `[D-heavy]` re-architected) applied to a reference file
   with **high upstream churn**. `git log --oneline -- <ref>` the reference (or
   read a churn note if one is recorded): a file patched often will be resynced
   often, and every step away from its C shape makes that resync more expensive —
-  **diff-stability debt**. Cross-ref `c-to-rust-port`'s diff-stability gating:
+  **diff-stability debt**. Cross-ref `method`'s diff-stability gating:
   heavy oxidation is *earned* on a cold, frozen file, **not** on a hot one. The
   same `[D-heavy]` oxidation on a file with one commit ever is NOT a gap — judge
   it by the reference's churn, not by the oxidation alone.
 - **Missing anchor.** A ported unit (function, `static` table or global, or
   header-macro expansion) with no **harvestable** `// C: <file>:<name>` anchor
-  on the line before it (format and awk harvest: `c-to-rust-port`'s catalog,
+  on the line before it (format and awk harvest: `method`'s catalog,
   *Anchor comments and the harvest*). Two harms, two scopes:
   - **`[D-heavy]` region (resync landing point).** When the upstream diff lands, a
     heavily re-architected region with no anchor gives the resync **no landing
@@ -577,7 +577,7 @@ gaps**, and report them in a SEPARATE `METHOD GAPS` block, distinct from
   - **ANY ported unit (gate-harvest mechanics), even `[D-light]` 1:1 translations.**
     The `★` reviewer gate's `{C_REFERENCE_MAPPING}` is **harvested by grepping the
     `// C:` anchors out of the unit** (the anchor-harvest handoff, D3 of
-    `c-to-rust-superpowers`). A unit whose only reference tie is **prose** — a
+    `run`). A unit whose only reference tie is **prose** — a
     doc-comment or file-header "Mirrors FreeBSD `foo()` L251-269", not a greppable
     `// C:` anchor — does **not** harvest: the controller must hand-build the
     mapping from prose, which both costs effort and **silently hides** that the unit

@@ -1,0 +1,9 @@
+{
+  "name": "faithful-rust-port",
+  "description": "Plan and run faithful C-to-Rust ports. Includes the translation method and independent review against the C reference.",
+  "version": "2.0.0",
+  "author": {
+    "name": "Myers Carpenter",
+    "email": "myers@maski.org"
+  }
+}
